@@ -137,6 +137,16 @@ consumer-side client through `tx vaasconsumer set-provider-client`. Until the
 provider-side declaration lands, the provider keeps its VSC packets queued;
 until the consumer's pin lands, the consumer rejects every packet that arrives.
 
+## Address Prefixes
+
+Both binaries configure the `cosmos` bech32 prefixes by default. A deployment
+that wants its own sets `VAAS_BECH32_PREFIX` in the binary's environment
+(`VAAS_BECH32_PREFIX=shard consumer start ...`); the validator and consensus
+prefixes derive from it. The provider and a consumer normally run under
+different prefixes, and the protocol never relies on them matching: every
+address that crosses the wire does so as raw bytes. The e2e suites run the
+consumer under `shard` for that reason.
+
 ## Network Configuration
 
 | Chain    | RPC             | gRPC            | P2P             |
