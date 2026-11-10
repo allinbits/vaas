@@ -171,8 +171,9 @@ by the provider's BeginBlock (see [equivocation-evidence.md](equivocation-eviden
 2. Phase is set to `PAUSED` and the pause reason recorded; `vaas_consumer_paused` names it.
 3. An automatic stop is scheduled at `block_time + MaxPauseDuration` (default 45 days).
 4. No further VSC packets are queued or sent; fee distribution and downtime evidence from
-   this consumer stop; the liveness sweep skips it; the consumer's pending equivocation
-   punishments are frozen for the length of the pause.
+   this consumer stop (double-voting evidence is still accepted); the liveness sweep skips
+   it; the consumer's pending equivocation punishments are frozen for the length of the
+   pause.
 
 **Exits:** `MsgResumeConsumer` (gov) returns the consumer to `LAUNCHED` with an immediate
 snapshot resync (the resume pre-flights the IBC client and fails with `MsgRecoverClient`

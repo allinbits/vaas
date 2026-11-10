@@ -68,14 +68,17 @@ noted.
    decision, and a validator replacing a compromised consumer key must not have
    to wait for it ([consumer-downtime.md](consumer-downtime.md) section 7).
 
-3. **No reuse across validators.** A consumer key already in use -- as another
-   validator's provider consensus key, as the target of a consensus-key
-   rotation recorded earlier in the same block (`pendingRotationClaims`), or as
-   any validator's assigned consumer key on this consumer (including a key
-   still awaiting pruning) -- is rejected with `ErrConsumerKeyInUse`. This
-   prevents two validators from colliding on one consumer consensus address,
-   and prevents a validator from re-adopting a key it previously used on that
-   consumer that is still being pruned.
+3. **No reuse across validators or consumers.** A consumer key already in use --
+   as another validator's provider consensus key, as the target of a
+   consensus-key rotation recorded earlier in the same block
+   (`pendingRotationClaims`), or as any validator's assigned consumer key on
+   this or any other consumer (including a key still awaiting pruning) -- is
+   rejected with `ErrConsumerKeyInUse` (`AssignConsumerKey`). This prevents two
+   validators from colliding on one consumer consensus address, prevents a
+   validator from re-adopting a key it previously used on that consumer that is
+   still being pruned, and keeps one assigned key to one consumer, so the node
+   that holds it for one consumer cannot sign for another. Reverting to your own
+   provider key is allowed on every consumer (rule 4).
 
 4. **No assigning your default provider key as a consumer key** unless you have
    already assigned some other consumer key first --
