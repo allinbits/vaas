@@ -264,45 +264,144 @@ func (m *ChainInfo) GetClientId() string {
 	return ""
 }
 
+type QueryOwnerAuthorityRequest struct {
+}
+
+func (m *QueryOwnerAuthorityRequest) Reset()         { *m = QueryOwnerAuthorityRequest{} }
+func (m *QueryOwnerAuthorityRequest) String() string { return proto.CompactTextString(m) }
+func (*QueryOwnerAuthorityRequest) ProtoMessage()    {}
+func (*QueryOwnerAuthorityRequest) Descriptor() ([]byte, []int) {
+	return fileDescriptor_e4bec0ed3ab6003b, []int{5}
+}
+func (m *QueryOwnerAuthorityRequest) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *QueryOwnerAuthorityRequest) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_QueryOwnerAuthorityRequest.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *QueryOwnerAuthorityRequest) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_QueryOwnerAuthorityRequest.Merge(m, src)
+}
+func (m *QueryOwnerAuthorityRequest) XXX_Size() int {
+	return m.Size()
+}
+func (m *QueryOwnerAuthorityRequest) XXX_DiscardUnknown() {
+	xxx_messageInfo_QueryOwnerAuthorityRequest.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_QueryOwnerAuthorityRequest proto.InternalMessageInfo
+
+type QueryOwnerAuthorityResponse struct {
+	// authority is the consumer module account, under the chain's bech32
+	// prefix: the signer of every message a MsgOwnerExec carries.
+	Authority string `protobuf:"bytes,1,opt,name=authority,proto3" json:"authority,omitempty"`
+	// owner is the account that may submit MsgOwnerExec, as seeded in the
+	// consumer params by the provider (empty when none is).
+	Owner string `protobuf:"bytes,2,opt,name=owner,proto3" json:"owner,omitempty"`
+}
+
+func (m *QueryOwnerAuthorityResponse) Reset()         { *m = QueryOwnerAuthorityResponse{} }
+func (m *QueryOwnerAuthorityResponse) String() string { return proto.CompactTextString(m) }
+func (*QueryOwnerAuthorityResponse) ProtoMessage()    {}
+func (*QueryOwnerAuthorityResponse) Descriptor() ([]byte, []int) {
+	return fileDescriptor_e4bec0ed3ab6003b, []int{6}
+}
+func (m *QueryOwnerAuthorityResponse) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *QueryOwnerAuthorityResponse) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_QueryOwnerAuthorityResponse.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *QueryOwnerAuthorityResponse) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_QueryOwnerAuthorityResponse.Merge(m, src)
+}
+func (m *QueryOwnerAuthorityResponse) XXX_Size() int {
+	return m.Size()
+}
+func (m *QueryOwnerAuthorityResponse) XXX_DiscardUnknown() {
+	xxx_messageInfo_QueryOwnerAuthorityResponse.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_QueryOwnerAuthorityResponse proto.InternalMessageInfo
+
+func (m *QueryOwnerAuthorityResponse) GetAuthority() string {
+	if m != nil {
+		return m.Authority
+	}
+	return ""
+}
+
+func (m *QueryOwnerAuthorityResponse) GetOwner() string {
+	if m != nil {
+		return m.Owner
+	}
+	return ""
+}
+
 func init() {
 	proto.RegisterType((*QueryParamsRequest)(nil), "vaas.consumer.v1.QueryParamsRequest")
 	proto.RegisterType((*QueryParamsResponse)(nil), "vaas.consumer.v1.QueryParamsResponse")
 	proto.RegisterType((*QueryProviderInfoRequest)(nil), "vaas.consumer.v1.QueryProviderInfoRequest")
 	proto.RegisterType((*QueryProviderInfoResponse)(nil), "vaas.consumer.v1.QueryProviderInfoResponse")
 	proto.RegisterType((*ChainInfo)(nil), "vaas.consumer.v1.ChainInfo")
+	proto.RegisterType((*QueryOwnerAuthorityRequest)(nil), "vaas.consumer.v1.QueryOwnerAuthorityRequest")
+	proto.RegisterType((*QueryOwnerAuthorityResponse)(nil), "vaas.consumer.v1.QueryOwnerAuthorityResponse")
 }
 
 func init() { proto.RegisterFile("vaas/consumer/v1/query.proto", fileDescriptor_e4bec0ed3ab6003b) }
 
 var fileDescriptor_e4bec0ed3ab6003b = []byte{
-	// 428 bytes of a gzipped FileDescriptorProto
-	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0x8c, 0x52, 0x31, 0x8f, 0xd3, 0x30,
-	0x18, 0x4d, 0x22, 0x38, 0x5a, 0xdf, 0x02, 0xe6, 0xd0, 0xf5, 0x72, 0xbd, 0x80, 0xa2, 0x43, 0x42,
-	0x20, 0x6c, 0xe5, 0x10, 0x23, 0x0b, 0x9d, 0x22, 0x31, 0x40, 0x47, 0x96, 0x93, 0x9b, 0x98, 0xd4,
-	0x52, 0x6a, 0xa7, 0xb1, 0x13, 0xd1, 0x95, 0x5f, 0x80, 0x60, 0x40, 0xfc, 0xa3, 0x8e, 0x95, 0x58,
-	0x98, 0x10, 0x6a, 0xf9, 0x21, 0xc8, 0x8e, 0x53, 0xd1, 0x06, 0x44, 0x37, 0xfb, 0x7b, 0xdf, 0xfb,
-	0xde, 0xf3, 0xfb, 0x0c, 0x86, 0x35, 0x21, 0x12, 0x27, 0x82, 0xcb, 0x6a, 0x46, 0x4b, 0x5c, 0x47,
-	0x78, 0x5e, 0xd1, 0x72, 0x81, 0x8a, 0x52, 0x28, 0x01, 0x6f, 0x6b, 0x14, 0xb5, 0x28, 0xaa, 0x23,
-	0xff, 0xc2, 0xf4, 0xd7, 0x11, 0x96, 0x53, 0x52, 0xd2, 0xf4, 0x7a, 0x8b, 0x19, 0x82, 0x7f, 0x92,
-	0x89, 0x4c, 0x98, 0x23, 0xd6, 0x27, 0x5b, 0x1d, 0x66, 0x42, 0x64, 0x39, 0xc5, 0xa4, 0x60, 0x98,
-	0x70, 0x2e, 0x14, 0x51, 0x4c, 0x70, 0xd9, 0xa0, 0xe1, 0x09, 0x80, 0x6f, 0xb4, 0xe6, 0x6b, 0x52,
-	0x92, 0x99, 0x1c, 0xd3, 0x79, 0x45, 0xa5, 0x0a, 0x5f, 0x81, 0xbb, 0x3b, 0x55, 0x59, 0x08, 0x2e,
-	0x29, 0x7c, 0x0e, 0x8e, 0x0a, 0x53, 0x19, 0xb8, 0x0f, 0xdc, 0x47, 0xc7, 0x57, 0xa7, 0xc8, 0x58,
-	0xac, 0x23, 0x34, 0xb2, 0x4e, 0x1a, 0xc2, 0xcb, 0x1b, 0xcb, 0x1f, 0xf7, 0x9d, 0xb1, 0x6d, 0x0e,
-	0x7d, 0x30, 0x68, 0xa6, 0x95, 0xa2, 0x66, 0x29, 0x2d, 0x63, 0xfe, 0x4e, 0xb4, 0x4a, 0x5f, 0x5d,
-	0x70, 0xf6, 0x17, 0xd0, 0x0a, 0xbe, 0x00, 0xbd, 0xf6, 0x8d, 0x56, 0xf2, 0x1c, 0xed, 0xa7, 0x82,
-	0x46, 0x53, 0xc2, 0xb8, 0xa6, 0x59, 0xd9, 0x2d, 0x45, 0xd3, 0x0b, 0x3b, 0x76, 0xe0, 0x1d, 0x4c,
-	0x6f, 0x29, 0xe1, 0x08, 0xf4, 0xb7, 0x20, 0x3c, 0x03, 0xbd, 0x44, 0x5f, 0xae, 0x59, 0x6a, 0xac,
-	0xf4, 0xc7, 0xb7, 0xcc, 0x3d, 0x4e, 0xe1, 0x39, 0xe8, 0x27, 0x39, 0xa3, 0x5c, 0x69, 0xcc, 0x33,
-	0x58, 0xaf, 0x29, 0xc4, 0xe9, 0xd5, 0x17, 0x0f, 0xdc, 0x34, 0x0f, 0x84, 0x0b, 0x70, 0xfc, 0x47,
-	0xa8, 0xf0, 0xb2, 0x6b, 0xa5, 0xbb, 0x09, 0xff, 0xe1, 0x7f, 0xba, 0x9a, 0xa0, 0xc2, 0x8b, 0x0f,
-	0xdf, 0x7e, 0x7d, 0xf6, 0x4e, 0xe1, 0x3d, 0xbc, 0xfb, 0xa5, 0x9a, 0x0d, 0xc0, 0x4f, 0x2e, 0xb8,
-	0xd3, 0x49, 0x19, 0x3e, 0xfe, 0xd7, 0xec, 0xee, 0x9e, 0xfc, 0x27, 0x07, 0xf5, 0x5a, 0x37, 0x97,
-	0xc6, 0x4d, 0x00, 0x87, 0xfb, 0x6e, 0x6c, 0xf3, 0x53, 0xa6, 0xe3, 0x8e, 0x97, 0xeb, 0xc0, 0x5d,
-	0xad, 0x03, 0xf7, 0xe7, 0x3a, 0x70, 0x3f, 0x6e, 0x02, 0x67, 0xb5, 0x09, 0x9c, 0xef, 0x9b, 0xc0,
-	0x79, 0x8b, 0x33, 0xa6, 0xa6, 0xd5, 0x04, 0x25, 0x62, 0x86, 0x49, 0x9e, 0x33, 0x3e, 0x61, 0x4a,
-	0x36, 0xb3, 0xde, 0xef, 0x8d, 0x54, 0x8b, 0x82, 0xca, 0xc9, 0x91, 0xf9, 0xcc, 0xcf, 0x7e, 0x07,
-	0x00, 0x00, 0xff, 0xff, 0xc7, 0xb6, 0x27, 0x55, 0x51, 0x03, 0x00, 0x00,
+	// 505 bytes of a gzipped FileDescriptorProto
+	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0x8c, 0x53, 0x41, 0x6f, 0xd3, 0x30,
+	0x18, 0x6d, 0x0a, 0x1b, 0xad, 0x77, 0x01, 0x53, 0xb4, 0x2e, 0xcd, 0xc2, 0x14, 0x0d, 0x84, 0x80,
+	0xc6, 0xea, 0x10, 0x47, 0x0e, 0xac, 0xa7, 0x4a, 0x48, 0xb0, 0x1e, 0xb9, 0x4c, 0x6e, 0x63, 0x52,
+	0x4b, 0xad, 0x9d, 0xd9, 0x4e, 0xa0, 0x57, 0x7e, 0x01, 0x82, 0x13, 0xfc, 0x0e, 0x7e, 0xc4, 0x8e,
+	0x93, 0xb8, 0x70, 0x42, 0xa8, 0xe5, 0x87, 0x20, 0x3b, 0x4e, 0xa1, 0x4d, 0xab, 0xf5, 0x16, 0x7f,
+	0xef, 0x7b, 0xdf, 0x7b, 0x9f, 0x9f, 0x03, 0xbc, 0x0c, 0x63, 0x89, 0x86, 0x9c, 0xc9, 0x74, 0x42,
+	0x04, 0xca, 0x3a, 0xe8, 0x22, 0x25, 0x62, 0x1a, 0x26, 0x82, 0x2b, 0x0e, 0x6f, 0x6b, 0x34, 0x2c,
+	0xd0, 0x30, 0xeb, 0xb8, 0x87, 0xa6, 0x3f, 0xeb, 0x20, 0x39, 0xc2, 0x82, 0x44, 0xe7, 0x0b, 0xcc,
+	0x10, 0xdc, 0x46, 0xcc, 0x63, 0x6e, 0x3e, 0x91, 0xfe, 0xb2, 0x55, 0x2f, 0xe6, 0x3c, 0x1e, 0x13,
+	0x84, 0x13, 0x8a, 0x30, 0x63, 0x5c, 0x61, 0x45, 0x39, 0x93, 0x39, 0x1a, 0x34, 0x00, 0x3c, 0xd3,
+	0x9a, 0x6f, 0xb0, 0xc0, 0x13, 0xd9, 0x27, 0x17, 0x29, 0x91, 0x2a, 0x78, 0x05, 0xee, 0x2e, 0x55,
+	0x65, 0xc2, 0x99, 0x24, 0xf0, 0x39, 0xd8, 0x4d, 0x4c, 0xa5, 0xe9, 0x1c, 0x39, 0x8f, 0xf6, 0x4e,
+	0xf6, 0x43, 0x63, 0x31, 0xeb, 0x84, 0x5d, 0xeb, 0x24, 0x27, 0x9c, 0xde, 0xbc, 0xfc, 0x75, 0xbf,
+	0xd2, 0xb7, 0xcd, 0x81, 0x0b, 0x9a, 0xf9, 0x34, 0xc1, 0x33, 0x1a, 0x11, 0xd1, 0x63, 0xef, 0x78,
+	0xa1, 0xf4, 0xd5, 0x01, 0x07, 0x6b, 0x40, 0x2b, 0xf8, 0x02, 0xd4, 0x8a, 0x1d, 0xad, 0x64, 0x2b,
+	0x5c, 0xbd, 0x95, 0xb0, 0x3b, 0xc2, 0x94, 0x69, 0x9a, 0x95, 0x5d, 0x50, 0x34, 0x3d, 0xb1, 0x63,
+	0x9b, 0xd5, 0xad, 0xe9, 0x05, 0x25, 0xe8, 0x82, 0xfa, 0x02, 0x84, 0x07, 0xa0, 0x36, 0xd4, 0x87,
+	0x73, 0x1a, 0x19, 0x2b, 0xf5, 0xfe, 0x2d, 0x73, 0xee, 0x45, 0xb0, 0x05, 0xea, 0xc3, 0x31, 0x25,
+	0x4c, 0x69, 0xac, 0x6a, 0xb0, 0x5a, 0x5e, 0xe8, 0x45, 0x81, 0x07, 0x5c, 0xb3, 0xdf, 0xeb, 0xf7,
+	0x8c, 0x88, 0x97, 0xa9, 0x1a, 0x71, 0x41, 0xd5, 0xb4, 0x58, 0xff, 0x0c, 0xb4, 0xd6, 0xa2, 0x76,
+	0x7f, 0x0f, 0xd4, 0x71, 0x51, 0xb4, 0xaa, 0xff, 0x0a, 0xb0, 0x01, 0x76, 0xb8, 0xe6, 0x59, 0xcd,
+	0xfc, 0x70, 0xf2, 0xfd, 0x06, 0xd8, 0x31, 0x33, 0xe1, 0x14, 0xec, 0xfd, 0x97, 0x22, 0x3c, 0x2e,
+	0xef, 0x5e, 0x8e, 0xde, 0x7d, 0x70, 0x4d, 0x57, 0xee, 0x2c, 0x38, 0xfc, 0xf8, 0xe3, 0xcf, 0x97,
+	0xea, 0x3e, 0xbc, 0x87, 0x96, 0xdf, 0x70, 0x1e, 0x39, 0xfc, 0xec, 0x80, 0x3b, 0xa5, 0x58, 0xe1,
+	0xe3, 0x4d, 0xb3, 0xcb, 0x0f, 0xc3, 0x7d, 0xb2, 0x55, 0xaf, 0x75, 0x73, 0x6c, 0xdc, 0xf8, 0xd0,
+	0x5b, 0x75, 0x63, 0x9b, 0xdb, 0x54, 0xcb, 0x7f, 0x73, 0xec, 0xb3, 0x5e, 0xbe, 0x6d, 0xf8, 0x74,
+	0x83, 0xd4, 0xda, 0xc8, 0xdc, 0xf6, 0x96, 0xdd, 0xd6, 0xda, 0x43, 0x63, 0xed, 0x08, 0xfa, 0x2b,
+	0xd6, 0x4c, 0x58, 0xed, 0x45, 0x98, 0xa7, 0xbd, 0xcb, 0x99, 0xef, 0x5c, 0xcd, 0x7c, 0xe7, 0xf7,
+	0xcc, 0x77, 0x3e, 0xcd, 0xfd, 0xca, 0xd5, 0xdc, 0xaf, 0xfc, 0x9c, 0xfb, 0x95, 0xb7, 0x28, 0xa6,
+	0x6a, 0x94, 0x0e, 0xc2, 0x21, 0x9f, 0x20, 0x3c, 0x1e, 0x53, 0x36, 0xa0, 0x4a, 0xe6, 0xd3, 0x3e,
+	0xac, 0x0c, 0x55, 0xd3, 0x84, 0xc8, 0xc1, 0xae, 0xf9, 0xb5, 0x9f, 0xfd, 0x0d, 0x00, 0x00, 0xff,
+	0xff, 0xd5, 0x47, 0x7e, 0x13, 0x5f, 0x04, 0x00, 0x00,
 }
 
 // Reference imports to suppress errors if they are not otherwise used.
@@ -321,6 +420,10 @@ type QueryClient interface {
 	QueryParams(ctx context.Context, in *QueryParamsRequest, opts ...grpc.CallOption) (*QueryParamsResponse, error)
 	// QueryProviderInfo returns information about the provider chain connection.
 	QueryProviderInfo(ctx context.Context, in *QueryProviderInfoRequest, opts ...grpc.CallOption) (*QueryProviderInfoResponse, error)
+	// QueryOwnerAuthority returns the account the owner's MsgOwnerExec messages
+	// are signed by (the consumer module account) and the owner that may
+	// submit them.
+	QueryOwnerAuthority(ctx context.Context, in *QueryOwnerAuthorityRequest, opts ...grpc.CallOption) (*QueryOwnerAuthorityResponse, error)
 }
 
 type queryClient struct {
@@ -349,12 +452,25 @@ func (c *queryClient) QueryProviderInfo(ctx context.Context, in *QueryProviderIn
 	return out, nil
 }
 
+func (c *queryClient) QueryOwnerAuthority(ctx context.Context, in *QueryOwnerAuthorityRequest, opts ...grpc.CallOption) (*QueryOwnerAuthorityResponse, error) {
+	out := new(QueryOwnerAuthorityResponse)
+	err := c.cc.Invoke(ctx, "/vaas.consumer.v1.Query/QueryOwnerAuthority", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // QueryServer is the server API for Query service.
 type QueryServer interface {
 	// QueryParams queries the vaas/consumer module parameters.
 	QueryParams(context.Context, *QueryParamsRequest) (*QueryParamsResponse, error)
 	// QueryProviderInfo returns information about the provider chain connection.
 	QueryProviderInfo(context.Context, *QueryProviderInfoRequest) (*QueryProviderInfoResponse, error)
+	// QueryOwnerAuthority returns the account the owner's MsgOwnerExec messages
+	// are signed by (the consumer module account) and the owner that may
+	// submit them.
+	QueryOwnerAuthority(context.Context, *QueryOwnerAuthorityRequest) (*QueryOwnerAuthorityResponse, error)
 }
 
 // UnimplementedQueryServer can be embedded to have forward compatible implementations.
@@ -366,6 +482,9 @@ func (*UnimplementedQueryServer) QueryParams(ctx context.Context, req *QueryPara
 }
 func (*UnimplementedQueryServer) QueryProviderInfo(ctx context.Context, req *QueryProviderInfoRequest) (*QueryProviderInfoResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method QueryProviderInfo not implemented")
+}
+func (*UnimplementedQueryServer) QueryOwnerAuthority(ctx context.Context, req *QueryOwnerAuthorityRequest) (*QueryOwnerAuthorityResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method QueryOwnerAuthority not implemented")
 }
 
 func RegisterQueryServer(s grpc1.Server, srv QueryServer) {
@@ -408,6 +527,24 @@ func _Query_QueryProviderInfo_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Query_QueryOwnerAuthority_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryOwnerAuthorityRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).QueryOwnerAuthority(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/vaas.consumer.v1.Query/QueryOwnerAuthority",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).QueryOwnerAuthority(ctx, req.(*QueryOwnerAuthorityRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 var _Query_serviceDesc = grpc.ServiceDesc{
 	ServiceName: "vaas.consumer.v1.Query",
 	HandlerType: (*QueryServer)(nil),
@@ -419,6 +556,10 @@ var _Query_serviceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "QueryProviderInfo",
 			Handler:    _Query_QueryProviderInfo_Handler,
+		},
+		{
+			MethodName: "QueryOwnerAuthority",
+			Handler:    _Query_QueryOwnerAuthority_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
@@ -584,6 +725,66 @@ func (m *ChainInfo) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	return len(dAtA) - i, nil
 }
 
+func (m *QueryOwnerAuthorityRequest) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *QueryOwnerAuthorityRequest) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *QueryOwnerAuthorityRequest) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	return len(dAtA) - i, nil
+}
+
+func (m *QueryOwnerAuthorityResponse) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *QueryOwnerAuthorityResponse) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *QueryOwnerAuthorityResponse) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	if len(m.Owner) > 0 {
+		i -= len(m.Owner)
+		copy(dAtA[i:], m.Owner)
+		i = encodeVarintQuery(dAtA, i, uint64(len(m.Owner)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Authority) > 0 {
+		i -= len(m.Authority)
+		copy(dAtA[i:], m.Authority)
+		i = encodeVarintQuery(dAtA, i, uint64(len(m.Authority)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
 func encodeVarintQuery(dAtA []byte, offset int, v uint64) int {
 	offset -= sovQuery(v)
 	base := offset
@@ -648,6 +849,32 @@ func (m *ChainInfo) Size() (n int) {
 		n += 1 + l + sovQuery(uint64(l))
 	}
 	l = len(m.ClientId)
+	if l > 0 {
+		n += 1 + l + sovQuery(uint64(l))
+	}
+	return n
+}
+
+func (m *QueryOwnerAuthorityRequest) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	return n
+}
+
+func (m *QueryOwnerAuthorityResponse) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.Authority)
+	if l > 0 {
+		n += 1 + l + sovQuery(uint64(l))
+	}
+	l = len(m.Owner)
 	if l > 0 {
 		n += 1 + l + sovQuery(uint64(l))
 	}
@@ -1051,6 +1278,170 @@ func (m *ChainInfo) Unmarshal(dAtA []byte) error {
 				return io.ErrUnexpectedEOF
 			}
 			m.ClientId = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipQuery(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthQuery
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *QueryOwnerAuthorityRequest) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowQuery
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: QueryOwnerAuthorityRequest: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: QueryOwnerAuthorityRequest: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		default:
+			iNdEx = preIndex
+			skippy, err := skipQuery(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthQuery
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *QueryOwnerAuthorityResponse) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowQuery
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: QueryOwnerAuthorityResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: QueryOwnerAuthorityResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Authority", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowQuery
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthQuery
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthQuery
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Authority = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Owner", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowQuery
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthQuery
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthQuery
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Owner = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
