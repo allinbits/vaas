@@ -242,7 +242,7 @@ func (s *IntegrationTestSuite) testDowntimeSlashQueueThenExecute() {
 // tumbling window closes, without needing a second physical consumer node.
 // Returns the new validator's account and operator (valoper) bech32
 // addresses.
-func (s *baseTestSuite) createSilentValidator(key, selfBondAmount string) (accAddr, valoperAddr string) { //nolint:unparam // the account address pairs with the operator address for scenarios that fund or query the validator; the downtime scenarios only need the operator
+func (s *baseTestSuite) createSilentValidator(key, selfBondAmount string) (accAddr, valoperAddr string) {
 	containerID := s.providerValRes[0].Container.ID
 
 	s.dockerExecMust(containerID, []string{
