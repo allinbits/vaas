@@ -46,15 +46,16 @@ with the suite's top-level test name; the same target runs one suite locally:
 ```
 make test-e2e-suite SUITE=TestIntegrationTestSuite
 make test-e2e-suite SUITE=TestLivenessIntegrationTestSuite
+make test-e2e-suite SUITE=TestLifecycleIntegrationTestSuite
 ```
 
-## The three suites
+## The suites
 
 All are `testify` suites that embed a shared `baseTestSuite`
 ([base_suite_test.go](base_suite_test.go)) providing container lifecycle, chain
 init, ts-relayer wiring, and exec/query helpers. Each suite launches its own
 isolated set of containers (distinct chain IDs, Docker network, and host ports)
-so the two can run on the same host without colliding.
+so they can run on the same host without colliding.
 
 ### `IntegrationTestSuite` -- the main suite
 
@@ -110,6 +111,27 @@ are reached through `docker exec`. Four is the smallest set where one node can
 stop and both chains keep producing blocks. Scenarios run in order in
 `TestMultiValidatorVAAS`, each leaving the set whole for the next.
 
+### `LifecycleIntegrationTestSuite` -- the consumer's end of life
+
+Entry point `TestLifecycleIntegrationTestSuite`
+([e2e_lifecycle_suite_test.go](e2e_lifecycle_suite_test.go)). This suite walks
+one consumer through `PAUSED`, `STOPPED` and `DELETED` on clocks short enough to
+observe: a refusal pause that freezes a pending equivocation punishment across
+its maturity and a governance resume that moves it by the pause's length, the
+withheld-fee record a silent validator's downtime accusation leaves at every
+epoch boundary (made deterministic by an epoch at least two downtime windows
+long), the `max_pause_duration` auto-stop with the frozen record lapsing unpaid,
+the owner's fee-pool sweep once `STOPPED`, the erasure to `DELETED` after the
+provider unbonding with the chain id released, and the immediate erasure of
+consumers that never launched. Every deadline is checked against the block
+times at the heights where the phase or the queue entry changed (found by
+bisection over historical queries), not the wall clock. The parameters and
+their rationale are in that file's header comment; the scenarios are in
+[e2e_lifecycle_test.go](e2e_lifecycle_test.go) and run in order in
+`TestLifecycleVAAS`. Its consumer is registered via
+`testdata/create_consumer_lifecycle.json` (300s unbonding, 120s safe-mode
+threshold). It takes about 20 minutes.
+
 ## File layout
 
 | File | Purpose |
@@ -125,6 +147,8 @@ stop and both chains keep producing blocks. Scenarios run in order in
 | `e2e_multival_key_assignment_test.go` | a key assignment with the node restarted under the new key |
 | `e2e_multival_offline_test.go` | an offline validator's downtime slash and recovery; pending-slash filters |
 | `e2e_multival_refusal_test.go` | the stake-weighted refusal pause threshold, and the resume after withdrawal |
+| `e2e_lifecycle_suite_test.go` | `LifecycleIntegrationTestSuite` + `TestLifecycleVAAS` |
+| `e2e_lifecycle_test.go` | pause thaw, withheld-fee record, auto-stop, stopped sweep, deletion, pre-launch removal; block-time and historical-query helpers |
 | `e2e_tsrelayer_test.go` | ts-relayer container start/stop, `add-path`, relay control |
 | `e2e_vaas_test.go` | core VSC / valset-sync scenarios |
 | `e2e_debt_test.go` | fee-pool debt-gating scenario |
@@ -154,7 +178,8 @@ stop and both chains keep producing blocks. Scenarios run in order in
    exec, chain queries, gov proposals, and ts-relayer control (start, pause,
    resume, `add-path`) rather than driving Docker directly.
 2. Call it from the ordered sequence in `TestVAAS` (or `TestLivenessVAAS`,
-   or `TestMultiValidatorVAAS` for a scenario that needs several nodes) at
+   or `TestMultiValidatorVAAS` for a scenario that needs several nodes, or
+   `TestLifecycleVAAS`) at
    the right point. Ordering matters: the suite shares one set of containers and
    one consumer across all scenarios, so place your test where the chain is in
    the state it needs, and before anything that tears that state down.
