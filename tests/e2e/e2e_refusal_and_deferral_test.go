@@ -235,11 +235,18 @@ type pendingEquivocationJSON struct {
 // punishments; the error lets polling callers retry and asserting callers
 // fail rather than read a broken query as an empty queue.
 func (s *baseTestSuite) queryPendingEquivocations(consumerID string) ([]pendingEquivocationJSON, error) {
-	stdout, stderr, err := s.dockerExec(s.providerValRes[0].Container.ID, []string{
+	return s.queryPendingEquivocationsWith(consumerID)
+}
+
+// queryPendingEquivocationsWith is queryPendingEquivocations with extra query
+// flags, such as a past height.
+func (s *baseTestSuite) queryPendingEquivocationsWith(consumerID string, flags ...string) ([]pendingEquivocationJSON, error) {
+	args := append([]string{
 		providerBinary, "query", "vaasprovider", "pending-equivocation-punishments", consumerID,
 		"--home", providerHomePath,
 		"--output", "json",
-	})
+	}, flags...)
+	stdout, stderr, err := s.dockerExec(s.providerValRes[0].Container.ID, args)
 	if err != nil {
 		return nil, fmt.Errorf("query pending-equivocation-punishments: %w (stderr=%s)", err, stderr.String())
 	}
