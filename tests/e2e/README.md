@@ -120,7 +120,11 @@ observe: a refusal pause that freezes a pending equivocation punishment across
 its maturity and a governance resume that moves it by the pause's length, the
 withheld-fee record a silent validator's downtime accusation leaves at every
 epoch boundary (made deterministic by an epoch at least two downtime windows
-long), the `max_pause_duration` auto-stop with the frozen record lapsing unpaid,
+long) and its lapse once that validator leaves the bonded set (unpaid, one
+challenge window after the last boundary that withheld, with its accusations
+still pending and executing later against its unbonding stake), the
+`max_pause_duration` auto-stop with a third silent validator's frozen record
+lapsing unpaid,
 the owner's fee-pool sweep once `STOPPED`, the erasure to `DELETED` after the
 provider unbonding with the chain id released, and the immediate erasure of
 consumers that never launched. Every deadline is checked against the block
@@ -130,7 +134,7 @@ their rationale are in that file's header comment; the scenarios are in
 [e2e_lifecycle_test.go](e2e_lifecycle_test.go) and run in order in
 `TestLifecycleVAAS`. Its consumer is registered via
 `testdata/create_consumer_lifecycle.json` (300s unbonding, 120s safe-mode
-threshold). It takes about 20 minutes.
+threshold). It takes about 25 minutes.
 
 ## File layout
 
@@ -148,7 +152,7 @@ threshold). It takes about 20 minutes.
 | `e2e_multival_offline_test.go` | an offline validator's downtime slash and recovery; pending-slash filters |
 | `e2e_multival_refusal_test.go` | the stake-weighted refusal pause threshold, and the resume after withdrawal |
 | `e2e_lifecycle_suite_test.go` | `LifecycleIntegrationTestSuite` + `TestLifecycleVAAS` |
-| `e2e_lifecycle_test.go` | pause thaw, withheld-fee record, auto-stop, stopped sweep, deletion, pre-launch removal; block-time and historical-query helpers |
+| `e2e_lifecycle_test.go` | pause thaw, withheld-fee record and its lapse, auto-stop, stopped sweep, deletion, pre-launch removal; block-time and historical-query helpers |
 | `e2e_tsrelayer_test.go` | ts-relayer container start/stop, `add-path`, relay control |
 | `e2e_vaas_test.go` | core VSC / valset-sync scenarios |
 | `e2e_debt_test.go` | fee-pool debt-gating scenario |
