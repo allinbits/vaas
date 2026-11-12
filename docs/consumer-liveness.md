@@ -131,11 +131,17 @@ send (`/ibc.core.channel.v2.MsgSendPacket`) and `/cosmos.gov.*` messages, reject
 application transaction. This bounds the damage of a possibly-stale set: the consumer refuses
 value-bearing work under a validator set it cannot trust, and no value leaves it, while
 keeping the recovery path open -- `/ibc.core.*` still admits the incoming VSC packets that let
-the consumer resync, and `/cosmos.gov.*` keeps governance available. The staleness clock is
-armed at genesis on a new chain, so a consumer that never receives a single VSC -- say its
-relayer never materializes -- enters safe mode once the threshold elapses from chain start,
-instead of running on its genesis validator set unrestricted forever; the relayer traffic that
-would deliver the first VSC is `/ibc.core.*` and passes the gate throughout.
+the consumer resync and a client recovery (`MsgRecoverClient`, an owner exec carrying it
+included), and `/cosmos.gov.*` keeps a wired governance module's votes and deposits available.
+A governance proposal passes only when every message it carries would pass on its own, and a
+legacy content proposal never does, so neither governance nor the owner can upgrade the chain
+or change its parameters in safe mode: a fix that needs new code is an off-chain coordinated
+halt or hard fork. A proposal submitted before safe mode began still executes when its voting
+period ends, outside the gate. The staleness clock is armed at genesis on a new chain, so a
+consumer that never receives a single VSC -- say its relayer never materializes -- enters safe
+mode once the threshold elapses from chain start, instead of running on its genesis validator
+set unrestricted forever; the relayer traffic that would deliver the first VSC is
+`/ibc.core.*` and passes the gate throughout.
 
 The fee gates never stand in that path either. The relayer's work on the pinned provider
 client (deliveries, acknowledgements and timeouts, with the client updates that carry them,
