@@ -281,16 +281,6 @@ func New(
 		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
 	)
 
-	// Placeholder for app.ConsumerKeeper until the real keeper below is
-	// assigned over it. ibckeeper.NewKeeper does not read the consumer
-	// keeper: ibc-go's constructor panics only on an empty upgrade keeper or
-	// an empty authority. The slashing keeper above holds &app.ConsumerKeeper,
-	// so it sees the real keeper once that assignment is made.
-	app.ConsumerKeeper = ibcconsumerkeeper.NewNonZeroKeeper(
-		appCodec,
-		runtime.NewKVStoreService(keys[ibcconsumertypes.StoreKey]),
-	)
-
 	app.IBCKeeper = ibckeeper.NewKeeper(
 		appCodec,
 		runtime.NewKVStoreService(keys[ibchost.StoreKey]),
@@ -299,7 +289,8 @@ func New(
 		authtypes.NewModuleAddress(govtypes.ModuleName).String(),
 	)
 
-	// initialize the actual consumer keeper
+	// The consumer keeper takes the IBC client and channel keepers, so it is
+	// built after the IBC keeper.
 	app.ConsumerKeeper = ibcconsumerkeeper.NewKeeper(
 		appCodec,
 		runtime.NewKVStoreService(keys[ibcconsumertypes.StoreKey]),
