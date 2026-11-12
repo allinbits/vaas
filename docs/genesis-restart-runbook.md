@@ -56,9 +56,10 @@ still fail (or panic) at `InitChain`.
 - every consumer's `ConsumerState`: phase, owner, metadata, init params,
   client id, consumer genesis, pending VSC packets, removal / pause-expiration
   times, the liveness clock (`LastAckTime`, `HighestSentVscId`,
-  `HighestAckedVscId`), the in-debt flag, and the governance-removal record
+  `HighestAckedVscId`), the in-debt flag, the governance-removal record
   (`removed_by_governance`, set only on a `STOPPED` consumer) that refuses
-  later double-voting evidence;
+  later double-voting evidence, and the previous chain ids a governance rename
+  retired, each with its boundary height;
 - key-assignment state (per-consumer consensus keys, the reverse address index,
   and the addresses-to-prune queue);
 - params, per-consumer `fees_per_block` overrides, and fee-pool shares;
