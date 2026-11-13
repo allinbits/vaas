@@ -71,7 +71,11 @@ This will:
    `update-consumer` (`client_id`), the consumer-side one through
    `set-provider-client`. The provider serves VSC packets over the declared
    client from the next epoch boundary and sends nothing before.
-6. Trigger a delegation on the provider so the first VSC packet is queued and
+6. Fund the consumer's fee pool (`provider-fund-consumer-fee-pool`, from
+   `val`): the provider collects each consumer's epoch fee from its pool, and
+   a consumer whose pool cannot pay is flagged in debt and restricts user
+   transactions until an epoch is paid again.
+7. Trigger a delegation on the provider so the first VSC packet is queued and
    relayed to the consumer.
 
 Log files:
