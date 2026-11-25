@@ -12,7 +12,7 @@ replace (
 
 require (
 	cosmossdk.io/math v1.5.3
-	github.com/cometbft/cometbft v0.38.23
+	github.com/cometbft/cometbft v0.38.25
 	github.com/cosmos/cosmos-sdk v0.500.0
 	github.com/cosmos/ibc-go/v10 v10.5.0
 	github.com/ory/dockertest/v3 v3.11.0
