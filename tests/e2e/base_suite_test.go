@@ -253,6 +253,23 @@ func (s *baseTestSuite) validatorCount() int {
 	return s.cfg.validators
 }
 
+// setGovVotingPeriod sets the provider's governance voting period to the
+// suite's and brings the gov periods that atomone-sdk validates against it
+// along: the quorum timeout stays below it, the voting period extension
+// covers the gap, and the two deposit throttlers update no less often than
+// it. Quorum checks are off (the default check count is zero) and the
+// throttlers only decay toward their floors on the clock, so the test
+// proposals see none of this.
+func (s *baseTestSuite) setGovVotingPeriod(appState map[string]any) {
+	period := fmt.Sprintf("%ds", int64(s.cfg.govVotingPeriod.Seconds()))
+	params := s.genesisSection(appState, "gov", "params")
+	params["voting_period"] = period
+	params["quorum_timeout"] = "0s"
+	params["max_voting_period_extension"] = period
+	s.genesisSection(appState, "gov", "params", "min_deposit_throttler")["update_period"] = period
+	s.genesisSection(appState, "gov", "params", "min_initial_deposit_throttler")["update_period"] = period
+}
+
 // providerHome returns the host home directory of provider node i.
 func (s *baseTestSuite) providerHome(i int) string {
 	return s.provider.homes[i]
@@ -696,7 +713,7 @@ func (s *baseTestSuite) waitForChainHeight(ctx context.Context, rpcEndpoint stri
 // delivered. Without this gate a test could assert against a consumer that has
 // launched but never synced. The grace (~150s) is sized to exceed this
 // first-sync latency, so the consumer is not swept while we wait here.
-func (s *baseTestSuite) waitForConsumerSync(consumerID string) {
+func (s *baseTestSuite) waitForConsumerSync(consumerID string) { //nolint:unparam // the suites drive one consumer; the helper stays generic
 	livenessURL := fmt.Sprintf("http://localhost:%s/vaas/provider/consumer_liveness/%s",
 		s.cfg.providerRESTPort, consumerID)
 
@@ -822,7 +839,7 @@ func (s *baseTestSuite) tendermintClientTracking(containerID, binary, homePath, 
 // update-consumer, and the consumer learns its provider client from the
 // owner's set-provider-client. Until both land, VSC packets stay queued on the
 // provider and rejected by the consumer.
-func (s *baseTestSuite) declareConsumerClients(consumerID string) {
+func (s *baseTestSuite) declareConsumerClients(consumerID string) { //nolint:unparam // the suites drive one consumer; the helper stays generic
 	providerClientID := s.tendermintClientTracking(
 		s.providerValRes[0].Container.ID, providerBinary, providerHomePath, s.cfg.consumerChainID)
 	s.T().Logf("declaring consumer client on the provider: %s", providerClientID)
