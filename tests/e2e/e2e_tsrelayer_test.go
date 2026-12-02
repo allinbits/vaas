@@ -135,10 +135,11 @@ func (s *baseTestSuite) verifyTSRelayerConnectivity(chainName, rpcURL string) {
 // mnemonics. Every /bin/with_keyring invocation in the relayer image runs its
 // own dbus session and gnome-keyring daemon, so the relay process can come up
 // on a daemon that never saw the mnemonics add-mnemonic stored through
-// another one; it then logs "Mnemonic not found in keyring" on every cycle
-// and relays nothing. The relay process is the only reader of the mnemonics,
-// so the check is its first cycle: on the miss the process is killed and
-// restarted with the mnemonics added again, a few times over.
+// another one, or on one whose keyring stays locked; it then logs
+// "Mnemonic not found in keyring" or "Couldn't access platform storage" on
+// every cycle and relays nothing. The relay process is the only reader of
+// the mnemonics, so the check is its first cycles: on a failure the process
+// is killed and restarted with the mnemonics added again, a few times over.
 func (s *baseTestSuite) startTSRelayerRelay() {
 	const attempts = 3
 	for attempt := 1; attempt <= attempts; attempt++ {
@@ -148,12 +149,12 @@ func (s *baseTestSuite) startTSRelayerRelay() {
 			s.T().Log("ts-relayer: relay process started")
 			return
 		}
-		s.T().Logf("ts-relayer: relay process cannot read the mnemonics (attempt %d of %d); restarting it", attempt, attempts)
+		s.T().Logf("ts-relayer: relay process cannot use its keyring (attempt %d of %d); restarting it", attempt, attempts)
 		s.killTSRelayerRelayProcess()
 		s.tsRelayerAddMnemonic(s.cfg.providerChainID)
 		s.tsRelayerAddMnemonic(s.cfg.consumerChainID)
 	}
-	s.Require().Failf("ts-relayer relay process never found the mnemonics in its keyring",
+	s.Require().Failf("ts-relayer relay process never got a usable keyring",
 		"relayer log tail:\n%s", tailLines(strings.Join(s.tsRelayerLogLines(), "\n"), 60))
 }
 
@@ -188,10 +189,18 @@ func (s *baseTestSuite) launchTSRelayerRelayProcess() {
 	s.Require().True(inspectExec.Running, "relay process is not running")
 }
 
+// tsRelayerKeyringFailures are the relayer log lines that mean the relay
+// process cannot use its keyring: the mnemonics are missing from the session
+// it came up on, or the session's keyring stays locked.
+var tsRelayerKeyringFailures = []string{
+	"Mnemonic not found in keyring",
+	"Couldn't access platform storage",
+}
+
 // tsRelayerRelayReadsKeyring watches the relayer log written after logMark for
-// the relay process's first cycle: a keyring miss reports false at once; a
-// path listing followed by a quiet stretch reports true. Neither within the
-// budget reports false.
+// the relay process's first cycles: a keyring failure reports false at once;
+// a path listing followed by a stretch with no keyring failure reports true.
+// Neither within the budget reports false.
 func (s *baseTestSuite) tsRelayerRelayReadsKeyring(logMark int) bool {
 	const (
 		budget = 45 * time.Second
@@ -203,8 +212,10 @@ func (s *baseTestSuite) tsRelayerRelayReadsKeyring(logMark int) bool {
 		lines := s.tsRelayerLogLines()
 		if len(lines) > logMark {
 			for _, line := range lines[logMark:] {
-				if strings.Contains(line, "Mnemonic not found in keyring") {
-					return false
+				for _, failure := range tsRelayerKeyringFailures {
+					if strings.Contains(line, failure) {
+						return false
+					}
 				}
 				if pathsSeenAt.IsZero() && strings.Contains(line, "relay paths.") && !strings.Contains(line, "No relay paths") {
 					pathsSeenAt = time.Now()
