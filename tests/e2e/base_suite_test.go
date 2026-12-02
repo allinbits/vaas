@@ -103,17 +103,29 @@ type baseTestSuite struct {
 	providerValRes    []*dockertest.Resource
 	consumerValRes    []*dockertest.Resource
 	tsRelayerResource *dockertest.Resource
+
+	// tornDown is set once TearDownSuite has run, so the cleanup that
+	// initAndStartProvider registers runs it only after a failed setup.
+	tornDown bool
 }
 
 // TearDownSuite cleans up all Docker resources and temp directories.
 func (s *baseTestSuite) TearDownSuite() {
+	if s.tornDown {
+		return
+	}
+	s.tornDown = true
 	s.T().Log("tearing down e2e suite...")
 
-	// A failed run leaves no other trace of what the chains were doing; keep
-	// the tail of every node's log in the test output.
+	// A failed run leaves no other trace of what the chains and the relayer
+	// were doing; keep the tail of every node's log and of the relayer
+	// container's log in the test output.
 	if s.T().Failed() {
 		s.logNodeTails(s.providerValRes, 300)
 		s.logNodeTails(s.consumerValRes, 100)
+		if s.tsRelayerResource != nil {
+			s.logNodeTails([]*dockertest.Resource{s.tsRelayerResource}, 300)
+		}
 	}
 
 	if os.Getenv("VAAS_E2E_SKIP_CLEANUP") == "true" {
@@ -410,6 +422,12 @@ func (s *baseTestSuite) startConsumerNode(i int) {
 // temporary Docker container that runs provider-init.sh, then starts one
 // chain container per validator.
 func (s *baseTestSuite) initAndStartProvider() {
+	// testify defers TearDownSuite only once SetupSuite has returned, so a
+	// setup that fails from here on would leave no logs and its containers
+	// running. A cleanup on the suite's test runs teardown in that case; after
+	// a setup that returned, TearDownSuite has already run and it does nothing.
+	s.T().Cleanup(s.TearDownSuite)
+
 	parentDir, homes := s.newChainHomes("provider-")
 	s.provider.homes = homes
 	s.provider.dataDir = homes[0]
