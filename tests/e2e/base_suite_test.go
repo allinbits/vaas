@@ -312,6 +312,11 @@ func (s *baseTestSuite) startChainNode(chainID, binary, homePath, hostHome strin
 		Mounts:     []string{fmt.Sprintf("%s:%s", hostHome, homePath)},
 		Cmd:        []string{binary, "start", "--home", homePath},
 	}
+	// Every consumer node encodes its addresses under the consumer's prefix
+	// (see consumerBech32Prefix).
+	if homePath == consumerHomePath {
+		opts.Env = []string{"VAAS_BECH32_PREFIX=" + consumerBech32Prefix}
+	}
 	if index == 0 {
 		opts.PortBindings = map[docker.Port][]docker.PortBinding{
 			"26657/tcp": {{HostIP: "", HostPort: ports.rpc}},
@@ -572,6 +577,7 @@ func (s *baseTestSuite) initAndStartConsumer(consumerGenesisJSON []byte) {
 		"CHAIN_ID=" + s.cfg.consumerChainID,
 		"DENOM=" + bondDenom,
 		"MNEMONIC=" + relayerMnemonic,
+		"VAAS_BECH32_PREFIX=" + consumerBech32Prefix,
 	}
 	if s.cfg.enableConsumerPhotonFees {
 		initEnv = append(initEnv, "MIN_GAS_PRICE=0"+bondDenom)
