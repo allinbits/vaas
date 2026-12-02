@@ -713,7 +713,7 @@ func (s *baseTestSuite) waitForChainHeight(ctx context.Context, rpcEndpoint stri
 // delivered. Without this gate a test could assert against a consumer that has
 // launched but never synced. The grace (~150s) is sized to exceed this
 // first-sync latency, so the consumer is not swept while we wait here.
-func (s *baseTestSuite) waitForConsumerSync(consumerID string) {
+func (s *baseTestSuite) waitForConsumerSync(consumerID string) { //nolint:unparam // the suites drive one consumer; the helper stays generic
 	livenessURL := fmt.Sprintf("http://localhost:%s/vaas/provider/consumer_liveness/%s",
 		s.cfg.providerRESTPort, consumerID)
 
@@ -839,7 +839,7 @@ func (s *baseTestSuite) tendermintClientTracking(containerID, binary, homePath, 
 // update-consumer, and the consumer learns its provider client from the
 // owner's set-provider-client. Until both land, VSC packets stay queued on the
 // provider and rejected by the consumer.
-func (s *baseTestSuite) declareConsumerClients(consumerID string) {
+func (s *baseTestSuite) declareConsumerClients(consumerID string) { //nolint:unparam // the suites drive one consumer; the helper stays generic
 	providerClientID := s.tendermintClientTracking(
 		s.providerValRes[0].Container.ID, providerBinary, providerHomePath, s.cfg.consumerChainID)
 	s.T().Logf("declaring consumer client on the provider: %s", providerClientID)
