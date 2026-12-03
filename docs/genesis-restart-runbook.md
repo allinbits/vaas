@@ -159,8 +159,9 @@ consumer restart, acks and evidence back to the provider -- which keeps the
 provider in snapshot mode and, since the liveness clock is ack-driven, will
 eventually trip the unresponsive-consumer sweep. Either keep the restarted
 chain's pre-restart block store queryable by the relayer until its clients have
-advanced past the restart, or replace the stuck clients through the governance
-client-recovery path.
+advanced past the restart, or replace the stuck clients: through the governance
+client-recovery path on the provider, and on a reference consumer, whose owner
+may not recover a client, in the restart itself.
 
 Order the provider and consumers so the relayer can connect promptly after
 start; the consumer safe-mode clock is preserved across the restart, so a long

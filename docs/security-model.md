@@ -70,10 +70,14 @@ dishonest owner can only mis-declare the consumer that owner registered.
 **Re-keying.** The only path to replace a dead client, on either side, is
 IBC's client recovery by the chain's authority (`MsgRecoverClient`), which
 substitutes the client state under the same client id -- so the pin and the
-latch survive it. On the provider that authority is governance; on the
-reference consumer it is the consumer module account, which the consumer's
-owner acts as through `MsgOwnerExec` (see [embedding.md](embedding.md)). No
-automatic re-binding exists.
+latch survive it -- or, where no authority may, a coordinated hard fork that
+does the same. On the provider that authority is governance. On the reference
+consumer the owner, who otherwise acts as the chain's authority through
+`MsgOwnerExec`, may not: ibc-go does not compare the chain a substitute client
+tracks, so an owner recovery could swap in a client of a chain the owner runs
+and with it the consumer's validator set. A dead provider client there takes a
+coordinated hard fork by the consumer's validators (see
+[embedding.md](embedding.md)). No automatic re-binding exists.
 
 ## Infractions and punishment
 
