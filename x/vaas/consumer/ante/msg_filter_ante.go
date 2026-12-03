@@ -10,7 +10,6 @@ import (
 	errorsmod "cosmossdk.io/errors"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
-	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 
 	consumertypes "github.com/allinbits/vaas/x/vaas/consumer/types"
 )
@@ -39,9 +38,9 @@ type (
 	//               the safe-mode threshold -> restricted mode (see below).
 	//
 	// Restricted mode: only /ibc.core.* (minus the user-originated
-	// MsgSendPacket), /cosmos.gov.* and a bank send of photon vouchers pass,
-	// keeping VAAS liveness, governance and the relayer's refill available so
-	// the chain can recover without off-chain coordination, and value in.
+	// MsgSendPacket) and /cosmos.gov.* messages pass, keeping VAAS liveness
+	// and governance available so the chain can recover without off-chain
+	// coordination, and value in.
 	MsgFilterDecorator struct {
 		ConsumerKeeper ConsumerKeeper
 	}
@@ -88,8 +87,8 @@ func (mfd MsgFilterDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bo
 
 	// Restricted mode: in debt, or no fresh VSC (validator set may be stale).
 	//
-	// Only /ibc.core.* messages (minus the raw MsgSendPacket), /cosmos.gov.*
-	// messages and bank sends made only of the photon voucher pass:
+	// Only /ibc.core.* messages (minus the raw MsgSendPacket) and
+	// /cosmos.gov.* messages pass:
 	//
 	// /ibc.core.* preserves VAAS liveness and keeps all IBC apps working.
 	// The prefix covers both IBC v1 and v2 channel/connection/client
@@ -103,46 +102,27 @@ func (mfd MsgFilterDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bo
 	// not part of any realistic relayer flow and is therefore treated as
 	// non-ibc.core and rejected here.
 	//
-	// A bank send made only of the photon voucher passes too: it is how a
-	// relayer that ran out of vouchers (and so cannot deliver its own refill,
-	// see photon_fee_ante.go) is refilled by any account holding some; the
-	// vouchers stay on the chain.
-	//
 	// /cosmos.gov.* keeps governance alive so the community can vote on
 	// recovery (e.g. emergency funding, param changes) without requiring
 	// off-chain coordination. That presumes the embedding app wires a
 	// governance module; the reference consumer app wires none, so there
 	// the allowance is inert.
 	if mfd.ConsumerKeeper.IsConsumerInDebt(ctx) || mfd.ConsumerKeeper.IsVSCStale(ctx) {
-		if isAllowedRestrictedTx(tx.GetMsgs(), mfd.voucherDenom(ctx)) {
+		if isAllowedRestrictedTx(tx.GetMsgs()) {
 			return next(ctx, tx, simulate)
 		}
 		return ctx, errorsmod.Wrap(
 			consumertypes.ErrConsumerInDebt,
-			"consumer is in debt or has a stale validator set; only ibc.core messages other than a raw send packet, cosmos.gov messages and bank sends of the photon voucher are temporarily allowed",
+			"consumer is in debt or has a stale validator set; only ibc.core messages other than a raw send packet and cosmos.gov messages are temporarily allowed",
 		)
 	}
 	return next(ctx, tx, simulate)
 }
 
-// voucherDenom is the photon voucher denom of the pinned provider client, or
-// empty before the pin.
-func (mfd MsgFilterDecorator) voucherDenom(ctx sdk.Context) string {
-	clientID, ok := mfd.ConsumerKeeper.GetProviderClientID(ctx)
-	if !ok {
-		return ""
-	}
-	return ExpectedPhotonDenom(clientID)
-}
-
 // isAllowedRestrictedTx reports whether every message in the tx may pass
-// restricted mode: IBC core messages minus the user-originated raw send,
-// governance, and a bank send made only of the photon voucher. The last is
-// the refill path: after bootstrap the relayer pays its deliveries in the
-// voucher, a relayer with none cannot deliver its own refill, and restricted
-// mode is exactly when deliveries matter most, so any account holding
-// vouchers on the chain may hand it some. The vouchers stay on the chain.
-func isAllowedRestrictedTx(msgs []sdk.Msg, voucherDenom string) bool {
+// restricted mode: IBC core messages minus the user-originated raw send, and
+// governance.
+func isAllowedRestrictedTx(msgs []sdk.Msg) bool {
 	sendPacketURL := sdk.MsgTypeURL(&channeltypesv2.MsgSendPacket{})
 	for _, msg := range msgs {
 		url := sdk.MsgTypeURL(msg)
@@ -151,15 +131,7 @@ func isAllowedRestrictedTx(msgs []sdk.Msg, voucherDenom string) bool {
 			return false
 		case strings.HasPrefix(url, "/ibc.core."), strings.HasPrefix(url, "/cosmos.gov."):
 		default:
-			send, ok := msg.(*banktypes.MsgSend)
-			if !ok || voucherDenom == "" || len(send.Amount) == 0 {
-				return false
-			}
-			for _, coin := range send.Amount {
-				if coin.Denom != voucherDenom {
-					return false
-				}
-			}
+			return false
 		}
 	}
 	return true

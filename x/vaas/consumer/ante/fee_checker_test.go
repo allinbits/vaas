@@ -18,17 +18,70 @@ import (
 	consumertypes "github.com/allinbits/vaas/x/vaas/consumer/types"
 )
 
-// TestBootstrapExemptTxFeeChecker: the node fee floor is waived for bootstrap
-// traffic while no routable provider client is pinned, and applied to
-// everything, the relayer's deliveries included, once one is; on a
-// photon-fees chain with no voucher at all, bootstrap traffic is waived again.
-func TestBootstrapExemptTxFeeChecker(t *testing.T) {
+// pinned is the client id mockConsumerKeeper reports as pinned.
+const pinned = "07-tendermint-0"
+
+func recvOn(clientID string) *channeltypesv2.MsgRecvPacket {
+	return &channeltypesv2.MsgRecvPacket{Packet: channeltypesv2.Packet{DestinationClient: clientID}}
+}
+
+func ackOn(clientID string) *channeltypesv2.MsgAcknowledgement {
+	return &channeltypesv2.MsgAcknowledgement{Packet: channeltypesv2.Packet{SourceClient: clientID}}
+}
+
+func timeoutOn(clientID string) *channeltypesv2.MsgTimeout {
+	return &channeltypesv2.MsgTimeout{Packet: channeltypesv2.Packet{SourceClient: clientID}}
+}
+
+func updateOf(clientID string) *clienttypes.MsgUpdateClient {
+	return &clienttypes.MsgUpdateClient{ClientId: clientID}
+}
+
+// TestIsPinnedClientRelayTx: only deliveries to, and acknowledgements and
+// timeouts of packets sent over, the pinned client, with updates of that
+// client, are the relayer's work on it; a standalone update is not, and one
+// message about anything else disqualifies the transaction.
+func TestIsPinnedClientRelayTx(t *testing.T) {
+	const other = "07-tendermint-1"
+	testCases := []struct {
+		name string
+		msgs []sdk.Msg
+		want bool
+	}{
+		{name: "a delivery", msgs: []sdk.Msg{recvOn(pinned)}, want: true},
+		{name: "an acknowledgement", msgs: []sdk.Msg{ackOn(pinned)}, want: true},
+		{name: "a timeout", msgs: []sdk.Msg{timeoutOn(pinned)}, want: true},
+		{name: "an update with deliveries", msgs: []sdk.Msg{updateOf(pinned), recvOn(pinned), ackOn(pinned)}, want: true},
+		{name: "no messages", msgs: nil},
+		{name: "a standalone update", msgs: []sdk.Msg{updateOf(pinned)}},
+		{name: "a delivery to another client", msgs: []sdk.Msg{recvOn(other)}},
+		{name: "an acknowledgement over another client", msgs: []sdk.Msg{ackOn(other)}},
+		{name: "a timeout over another client", msgs: []sdk.Msg{timeoutOn(other)}},
+		{name: "a delivery with an update of another client", msgs: []sdk.Msg{updateOf(other), recvOn(pinned)}},
+		{name: "a delivery with a user message", msgs: []sdk.Msg{recvOn(pinned), bankSendMsg()}},
+		{name: "a delivery with a raw send", msgs: []sdk.Msg{recvOn(pinned), &channeltypesv2.MsgSendPacket{}}},
+		{name: "creating a client", msgs: []sdk.Msg{&clienttypes.MsgCreateClient{}}},
+		{name: "governance", msgs: []sdk.Msg{&govtypes.MsgVote{}}},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, isPinnedClientRelayTx(tc.msgs, pinned))
+		})
+	}
+	require.False(t, isPinnedClientRelayTx([]sdk.Msg{recvOn("")}, ""), "no pin, no relay exemption")
+}
+
+// TestFeeExemptTxFeeChecker: the node fee floor is waived for bootstrap
+// traffic while no routable provider client is pinned, and for the relayer's
+// work on the pinned client once one is; everything else pays it.
+func TestFeeExemptTxFeeChecker(t *testing.T) {
 	minPrices := sdk.NewDecCoins(sdk.NewDecCoinFromDec("uatone", sdkmath.LegacyMustNewDecFromStr("0.01")))
 	checkCtx := sdk.Context{}.WithIsCheckTx(true).WithMinGasPrices(minPrices)
 	deliverCtx := sdk.Context{}.WithMinGasPrices(minPrices)
 
-	delivery := []sdk.Msg{&channeltypesv2.MsgRecvPacket{}}
+	delivery := []sdk.Msg{updateOf(pinned), recvOn(pinned)}
 	createClient := []sdk.Msg{&clienttypes.MsgCreateClient{}}
+	update := []sdk.Msg{updateOf(pinned)}
 	pin := []sdk.Msg{&consumertypes.MsgSetProviderClient{}}
 	gov := []sdk.Msg{&govtypes.MsgVote{}}
 	user := []sdk.Msg{bankSendMsg()}
@@ -36,14 +89,12 @@ func TestBootstrapExemptTxFeeChecker(t *testing.T) {
 	atFloor := sdk.NewCoins(sdk.NewInt64Coin("uatone", 1000))
 
 	testCases := []struct {
-		name       string
-		bootstrap  bool
-		photonFees bool
-		noVouchers bool
-		ctx        sdk.Context
-		tx         mockFeeTx
-		expectErr  bool
-		expectFee  sdk.Coins
+		name      string
+		bootstrap bool
+		ctx       sdk.Context
+		tx        mockFeeTx
+		expectErr bool
+		expectFee sdk.Coins
 	}{
 		{name: "bootstrap: a delivery with no fee passes the floor", bootstrap: true, ctx: checkCtx, tx: mockFeeTx{msgs: delivery, fee: noFee, gas: 100000}},
 		{name: "bootstrap: creating a client with no fee passes the floor", bootstrap: true, ctx: checkCtx, tx: mockFeeTx{msgs: createClient, fee: noFee, gas: 100000}},
@@ -52,26 +103,21 @@ func TestBootstrapExemptTxFeeChecker(t *testing.T) {
 		{name: "bootstrap: a user tx below the floor is rejected", bootstrap: true, ctx: checkCtx, tx: mockFeeTx{msgs: user, fee: noFee, gas: 100000}, expectErr: true},
 		{name: "bootstrap: a raw ICS-20 v2 send below the floor is rejected", bootstrap: true, ctx: checkCtx, tx: mockFeeTx{msgs: []sdk.Msg{&channeltypesv2.MsgSendPacket{}}, fee: noFee, gas: 100000}, expectErr: true},
 		{name: "bootstrap: a transfer application message below the floor is rejected", bootstrap: true, ctx: checkCtx, tx: mockFeeTx{msgs: []sdk.Msg{&transfertypes.MsgTransfer{}}, fee: noFee, gas: 100000}, expectErr: true},
-		{name: "pinned: a delivery with no fee is rejected at CheckTx", bootstrap: false, ctx: checkCtx, tx: mockFeeTx{msgs: delivery, fee: noFee, gas: 100000}, expectErr: true},
-		{name: "pinned: creating a client with no fee is rejected at CheckTx", bootstrap: false, ctx: checkCtx, tx: mockFeeTx{msgs: createClient, fee: noFee, gas: 100000}, expectErr: true},
-		{name: "pinned: governance with no fee is rejected at CheckTx", bootstrap: false, ctx: checkCtx, tx: mockFeeTx{msgs: gov, fee: noFee, gas: 100000}, expectErr: true},
-		{name: "pinned: a delivery meeting the floor passes", bootstrap: false, ctx: checkCtx, tx: mockFeeTx{msgs: delivery, fee: atFloor, gas: 100000}, expectFee: atFloor},
-		{name: "pinned: a user tx meeting the floor passes", bootstrap: false, ctx: checkCtx, tx: mockFeeTx{msgs: user, fee: atFloor, gas: 100000}, expectFee: atFloor},
-		{name: "bootstrap: an attached fee is kept for deduction", bootstrap: true, ctx: checkCtx, tx: mockFeeTx{msgs: delivery, fee: sdk.NewCoins(sdk.NewInt64Coin("uatone", 500)), gas: 100000}, expectFee: sdk.NewCoins(sdk.NewInt64Coin("uatone", 500))},
-		{name: "no floor outside CheckTx, for anyone", bootstrap: false, ctx: deliverCtx, tx: mockFeeTx{msgs: user, fee: noFee, gas: 100000}},
-		{name: "no vouchers on a photon-fees chain: a delivery with no fee passes the floor", photonFees: true, noVouchers: true, ctx: checkCtx, tx: mockFeeTx{msgs: delivery, fee: noFee, gas: 100000}},
-		{name: "no vouchers on a photon-fees chain: creating a client with no fee passes the floor", photonFees: true, noVouchers: true, ctx: checkCtx, tx: mockFeeTx{msgs: createClient, fee: noFee, gas: 100000}},
-		{name: "no vouchers on a photon-fees chain: a user tx below the floor is rejected", photonFees: true, noVouchers: true, ctx: checkCtx, tx: mockFeeTx{msgs: user, fee: noFee, gas: 100000}, expectErr: true},
-		{name: "vouchers on a photon-fees chain: a delivery with no fee is rejected", photonFees: true, ctx: checkCtx, tx: mockFeeTx{msgs: delivery, fee: noFee, gas: 100000}, expectErr: true},
-		{name: "no vouchers with photon fees off: a delivery with no fee is rejected", noVouchers: true, ctx: checkCtx, tx: mockFeeTx{msgs: delivery, fee: noFee, gas: 100000}, expectErr: true},
+		{name: "pinned: a delivery on the pinned client with no fee passes the floor", ctx: checkCtx, tx: mockFeeTx{msgs: delivery, fee: noFee, gas: 100000}},
+		{name: "pinned: an acknowledgement and a timeout with no fee pass the floor", ctx: checkCtx, tx: mockFeeTx{msgs: []sdk.Msg{ackOn(pinned), timeoutOn(pinned)}, fee: noFee, gas: 100000}},
+		{name: "pinned: a delivery to another client with no fee is rejected", ctx: checkCtx, tx: mockFeeTx{msgs: []sdk.Msg{recvOn("07-tendermint-1")}, fee: noFee, gas: 100000}, expectErr: true},
+		{name: "pinned: a standalone client update with no fee is rejected", ctx: checkCtx, tx: mockFeeTx{msgs: update, fee: noFee, gas: 100000}, expectErr: true},
+		{name: "pinned: creating a client with no fee is rejected", ctx: checkCtx, tx: mockFeeTx{msgs: createClient, fee: noFee, gas: 100000}, expectErr: true},
+		{name: "pinned: governance with no fee is rejected", ctx: checkCtx, tx: mockFeeTx{msgs: gov, fee: noFee, gas: 100000}, expectErr: true},
+		{name: "pinned: a user tx meeting the floor passes", ctx: checkCtx, tx: mockFeeTx{msgs: user, fee: atFloor, gas: 100000}, expectFee: atFloor},
+		{name: "pinned: an attached fee on an exempt delivery is kept for deduction", ctx: checkCtx, tx: mockFeeTx{msgs: delivery, fee: sdk.NewCoins(sdk.NewInt64Coin("uatone", 500)), gas: 100000}, expectFee: sdk.NewCoins(sdk.NewInt64Coin("uatone", 500))},
+		{name: "no floor outside CheckTx, for anyone", ctx: deliverCtx, tx: mockFeeTx{msgs: user, fee: noFee, gas: 100000}},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			checker := NewBootstrapExemptTxFeeChecker(mockConsumerKeeper{
+			checker := NewFeeExemptTxFeeChecker(mockConsumerKeeper{
 				providerClientFound: !tc.bootstrap,
 				routableClient:      !tc.bootstrap,
-				photonFees:          tc.photonFees,
-				noVouchers:          tc.noVouchers,
 			})
 			fee, _, err := checker(tc.ctx, tc.tx)
 			if tc.expectErr {
@@ -101,7 +147,7 @@ func TestTxPriority(t *testing.T) {
 	require.Equal(t, int64(10), txPriority(sdk.NewCoins(sdk.NewCoin("uatone", huge), sdk.NewInt64Coin("uphoton", 10000)), 1000))
 
 	// The checker hands the capped priority back rather than failing.
-	checker := NewBootstrapExemptTxFeeChecker(mockConsumerKeeper{providerClientFound: true, routableClient: true})
+	checker := NewFeeExemptTxFeeChecker(mockConsumerKeeper{providerClientFound: true, routableClient: true})
 	_, priority, err := checker(sdk.Context{}, mockFeeTx{msgs: []sdk.Msg{bankSendMsg()}, fee: sdk.NewCoins(sdk.NewCoin("uatone", huge)), gas: 1000})
 	require.NoError(t, err)
 	require.Equal(t, int64(math.MaxInt64), priority)

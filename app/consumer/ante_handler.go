@@ -55,8 +55,8 @@ func NewAnteHandler(options HandlerOptions) (sdk.AnteHandler, error) {
 		// that did not opt in.
 		consumerante.NewPhotonFeeDecorator(options.ConsumerKeeper),
 		// The node fee floor follows the photon policy's split: waived for
-		// bootstrap traffic while no routable provider client is pinned, or
-		// while a photon-fees chain holds no voucher at all, and applied to
+		// bootstrap traffic while no routable provider client is pinned and
+		// for the relayer's work on the pinned client after, and applied to
 		// everything else. An explicitly configured checker still wins.
 		ante.NewDeductFeeDecorator(options.AccountKeeper, options.BankKeeper, options.FeegrantKeeper, txFeeCheckerOrDefault(options.TxFeeChecker, options.ConsumerKeeper)),
 		// SetPubKeyDecorator must be called before all signature verification decorators
@@ -72,10 +72,10 @@ func NewAnteHandler(options HandlerOptions) (sdk.AnteHandler, error) {
 }
 
 // txFeeCheckerOrDefault returns the explicitly configured checker, or the
-// consumer's bootstrap-exempt one when none is set.
-func txFeeCheckerOrDefault(checker ante.TxFeeChecker, k consumerante.BootstrapKeeper) ante.TxFeeChecker {
+// consumer's fee-exempting one when none is set.
+func txFeeCheckerOrDefault(checker ante.TxFeeChecker, k consumerante.FeeExemptionKeeper) ante.TxFeeChecker {
 	if checker != nil {
 		return checker
 	}
-	return consumerante.NewBootstrapExemptTxFeeChecker(k)
+	return consumerante.NewFeeExemptTxFeeChecker(k)
 }
