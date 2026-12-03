@@ -77,7 +77,10 @@ type baseSuiteConfig struct {
 	// the flag cannot be flipped later) and launches the consumer node with
 	// zero min-gas-prices, the launch configuration the policy assumes: the
 	// photon ante polices the fee denom in consensus, while the relayer's
-	// exempt traffic must stay admissible whatever it pays.
+	// exempt traffic must stay admissible whatever it pays. The voucher denom
+	// a floor could be set in is only knowable once the provider client is
+	// pinned; testNodeFeeFloor raises the floor to it then, by restarting the
+	// node.
 	enableConsumerPhotonFees bool
 
 	// validators is the number of validator nodes each chain runs, one
@@ -696,7 +699,7 @@ func (s *baseTestSuite) waitForChainHeight(ctx context.Context, rpcEndpoint stri
 // delivered. Without this gate a test could assert against a consumer that has
 // launched but never synced. The grace (~150s) is sized to exceed this
 // first-sync latency, so the consumer is not swept while we wait here.
-func (s *baseTestSuite) waitForConsumerSync(consumerID string) {
+func (s *baseTestSuite) waitForConsumerSync(consumerID string) { //nolint:unparam // the suites drive one consumer; the helper stays generic
 	livenessURL := fmt.Sprintf("http://localhost:%s/vaas/provider/consumer_liveness/%s",
 		s.cfg.providerRESTPort, consumerID)
 
