@@ -28,13 +28,12 @@ const PhotonBaseDenom = "uphoton"
 
 // PhotonFeeKeeper is the narrow consumer-keeper dependency: it reports whether
 // the chain enforces photon-only fees, resolves the provider (AtomOne) IBC
-// client the photon voucher denom is anchored to, reports whether that
-// client can actually carry packets yet, and whether any voucher exists.
+// client the photon voucher denom is anchored to, and reports whether that
+// client can actually carry packets yet.
 type PhotonFeeKeeper interface {
 	PhotonFeesEnabled(ctx context.Context) bool
 	GetProviderClientID(ctx context.Context) (string, bool)
 	HasRoutableProviderClient(ctx context.Context) bool
-	HasSupply(ctx context.Context, denom string) bool
 }
 
 // PhotonFeeDecorator rejects transactions whose fees are not paid in the
@@ -91,28 +90,20 @@ type PhotonFeeKeeper interface {
 //     simulations are exempt from the non-empty requirement, since fees are
 //     typically computed only after simulating.
 //
-//     Nothing is exempt while enforcing, the relayer's deliveries and
-//     governance included: a standing exemption for infrastructure messages
-//     let anyone grow the chain's state for free (creating clients, updating
-//     clients of their own), at a cost no node setting could put back. The
-//     vouchers the relayer pays with therefore reach it during bootstrap,
-//     when its deliveries are free: the owner bridges photon to the relayer
-//     (and to itself) over the freshly created client before pinning it,
-//     and the relayer then runs with a gas price in the voucher denom (see
-//     docs/consumer-launch-runbook.md, which also covers refilling it).
-//
-//     One state sends the enforcing chain back to bootstrap for bootstrap
-//     infrastructure traffic (isBootstrapInfrastructureTx): the bank supply
-//     of the voucher denom being zero. With no voucher anywhere on the chain
-//     no transaction could pay, the relayer delivery that would bring the
-//     first voucher included, so a chain pinned before its fee payers were
-//     funded, or one whose vouchers have all been bridged away, could never
-//     receive one again. Its infrastructure traffic passes whatever it pays
-//     until one voucher exists; everything else stays priced, and so refused.
+//     One kind of transaction is exempt while enforcing: the relayer's work
+//     on the pinned client (isPinnedClientRelayTx), deliveries,
+//     acknowledgements and timeouts with the updates of that client that
+//     carry them. The relayer never needs to hold vouchers, so packets, the
+//     photon transfers that bring vouchers included, always arrive: a chain
+//     with no voucher left can always receive one. Everything else pays in
+//     the voucher, other IBC core traffic and governance included: a
+//     standing exemption for every infrastructure message let anyone grow the
+//     chain's state for free (creating clients, updating clients of their
+//     own), at a cost no node setting could put back.
 //
 // The node fee floor follows the same split: the reference app's
-// NewBootstrapExemptTxFeeChecker waives the floor for bootstrap traffic in
-// exactly the states this decorator does (feeBootstrap) and for nothing else.
+// NewFeeExemptTxFeeChecker waives the floor for exactly the transactions
+// this decorator lets through unpriced (feeExemptTx) and for nothing else.
 //
 // Note the decorator constrains the fee denom, not the amount; minimum-fee
 // policy stays with the fee market (validator min-gas-prices and the fee
@@ -151,11 +142,12 @@ func (d PhotonFeeDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bool
 		return next(ctx, tx, simulate)
 	}
 
-	expected := ExpectedPhotonDenom(providerClientID)
-	if isBootstrapInfrastructureTx(tx.GetMsgs()) && !d.keeper.HasSupply(ctx, expected) {
-		// No voucher exists on the chain: bootstrap again, see the type godoc.
+	if isPinnedClientRelayTx(tx.GetMsgs(), providerClientID) {
+		// The relayer's work on the pinned client, see the type godoc.
 		return next(ctx, tx, simulate)
 	}
+
+	expected := ExpectedPhotonDenom(providerClientID)
 
 	fee := feeTx.GetFee()
 	if fee.IsZero() && !simulate {

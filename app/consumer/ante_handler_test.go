@@ -15,6 +15,7 @@ import (
 	ibctransfertypes "github.com/cosmos/ibc-go/v10/modules/apps/transfer/types"
 	clienttypes "github.com/cosmos/ibc-go/v10/modules/core/02-client/types"
 	clientv2types "github.com/cosmos/ibc-go/v10/modules/core/02-client/v2/types"
+	channeltypesv2 "github.com/cosmos/ibc-go/v10/modules/core/04-channel/v2/types"
 	commitmenttypes "github.com/cosmos/ibc-go/v10/modules/core/23-commitment/types"
 	ibcexported "github.com/cosmos/ibc-go/v10/modules/core/exported"
 	ibctypes "github.com/cosmos/ibc-go/v10/modules/core/types"
@@ -361,10 +362,10 @@ func TestConsumerAnteHandlerPhotonFees(t *testing.T) {
 // reference consumer app's full ante chain at CheckTx under a node fee floor
 // set in the photon voucher denom, the floor a photon-fees consumer's
 // validators configure once the voucher denom is known. The floor is the
-// node's minimum-gas-prices as the bootstrap-exempt checker applies it:
-// bootstrap traffic skips it while no routable provider client is pinned and
-// again while no voucher exists on the chain, every transaction pays it
-// otherwise, and it is mempool policy only, so it never runs outside CheckTx.
+// node's minimum-gas-prices as the fee-exempting checker applies it:
+// bootstrap traffic skips it while no routable provider client is pinned, the
+// relayer's work on the pinned client skips it after, every other transaction
+// pays it, and it is mempool policy only, so it never runs outside CheckTx.
 func TestConsumerAnteHandlerNodeFeeFloor(t *testing.T) {
 	photonDenom := consumerante.ExpectedPhotonDenom(providerClientID)
 	// 0.01 voucher per gas unit prices a transaction at 3000 vouchers under
@@ -387,6 +388,7 @@ func TestConsumerAnteHandlerNodeFeeFloor(t *testing.T) {
 		name      string
 		checkTx   bool
 		infra     bool
+		relay     bool
 		phase     int
 		fee       sdk.Coins
 		funds     sdk.Coins
@@ -424,33 +426,24 @@ func TestConsumerAnteHandlerNodeFeeFloor(t *testing.T) {
 		},
 		{
 			// The photon policy, which sits before fee deduction, refuses the
-			// empty fee first; the floor would refuse it next. The signer's
-			// vouchers mean the chain holds some.
-			name:      "fee-less infrastructure tx is rejected once the pin is routable",
+			// empty fee first; the floor would refuse it next.
+			name:      "fee-less infrastructure tx other than relaying is rejected once the pin is routable",
 			checkTx:   true,
 			infra:     true,
 			phase:     routable,
 			fee:       sdk.NewCoins(),
-			funds:     sdk.NewCoins(sdk.NewInt64Coin(photonDenom, requiredFee)),
 			expectErr: true,
 			photonErr: true,
 		},
 		{
-			// Routable, but no voucher exists anywhere on the chain: the
-			// delivery that would bring the first one must get through.
-			name:    "fee-less infrastructure tx is admitted under the floor while no voucher exists",
+			// A fee-less delivery on the pinned client passes both fee gates;
+			// the redundant-relay check behind them then refuses its
+			// fabricated proof, which no fee gate raises.
+			name:    "fee-less delivery on the pinned client passes both fee gates once the pin is routable",
 			checkTx: true,
-			infra:   true,
+			relay:   true,
 			phase:   routable,
 			fee:     sdk.NewCoins(),
-		},
-		{
-			name:      "a fee-less user tx is still refused while no voucher exists",
-			checkTx:   true,
-			phase:     routable,
-			fee:       sdk.NewCoins(),
-			expectErr: true,
-			photonErr: true,
 		},
 		{
 			name:  "the floor does not apply outside CheckTx",
@@ -469,7 +462,8 @@ func TestConsumerAnteHandlerNodeFeeFloor(t *testing.T) {
 			// enforcing and every user fee below is a voucher fee.
 			if tc.phase == routable {
 				capp.IBCKeeper.ClientV2Keeper.SetClientCounterparty(ctx, providerClientID, clientv2types.CounterpartyInfo{
-					ClientId: "07-tendermint-9",
+					MerklePrefix: [][]byte{[]byte(ibcexported.StoreKey), []byte("")},
+					ClientId:     "07-tendermint-9",
 				})
 			}
 
@@ -484,9 +478,28 @@ func TestConsumerAnteHandlerNodeFeeFloor(t *testing.T) {
 					Signer:               addr.String(),
 				}
 			}
+			if tc.relay {
+				msg = &channeltypesv2.MsgRecvPacket{
+					Packet: channeltypesv2.NewPacket(1, "07-tendermint-9", providerClientID,
+						uint64(ctx.BlockTime().Add(time.Hour).Unix()),
+						channeltypesv2.NewPayload(ibctransfertypes.PortID, ibctransfertypes.PortID,
+							ibctransfertypes.V1, ibctransfertypes.EncodingJSON, []byte("{}"))),
+					ProofCommitment: []byte{1},
+					ProofHeight:     clienttypes.NewHeight(0, 1),
+					Signer:          addr.String(),
+				}
+			}
 			tx := signedTx(t, capp, ctx, priv, addr, tc.fee, msg)
 
 			_, err := newAppAnteHandler(t, capp)(ctx, tx, false)
+			if tc.relay {
+				require.Error(t, err, "the fabricated delivery must not verify")
+				require.False(t, errorsmod.IsOf(err, consumertypes.ErrInvalidFeeDenom),
+					"the photon policy must let the delivery through, got: %v", err)
+				require.False(t, errorsmod.IsOf(err, sdkerrors.ErrInsufficientFee),
+					"the fee floor must let the delivery through, got: %v", err)
+				return
+			}
 			if tc.expectErr {
 				require.Error(t, err)
 				if tc.photonErr {
