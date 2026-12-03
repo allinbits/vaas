@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	clienttypes "github.com/cosmos/ibc-go/v10/modules/core/02-client/types"
 	host "github.com/cosmos/ibc-go/v10/modules/core/24-host"
 
 	"cosmossdk.io/collections"
@@ -224,6 +225,16 @@ func (k Keeper) HasRoutableProviderClient(ctx context.Context) bool {
 	}
 	_, found = k.clientV2Keeper.GetClientCounterparty(sdk.UnwrapSDKContext(ctx), pinned)
 	return found
+}
+
+// ProviderClientLatestHeight returns the latest height of the pinned provider
+// client, or a zero height while none is pinned.
+func (k Keeper) ProviderClientLatestHeight(ctx context.Context) clienttypes.Height {
+	pinned, found := k.GetProviderClientID(ctx)
+	if !found {
+		return clienttypes.ZeroHeight()
+	}
+	return k.clientKeeper.GetClientLatestHeight(sdk.UnwrapSDKContext(ctx), pinned)
 }
 
 // SetProviderChainId pins the chain id the consumer treats as belonging to
