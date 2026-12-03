@@ -15,8 +15,8 @@ Roles in this flow:
 - **Consumer owner** -- the account that submits `MsgCreateConsumer`; drives
   registration, funds the fee pool, declares the clients and, on the reference
   consumer, holds the chain's authority afterwards (`owner-exec`, see
-  [embedding.md](embedding.md)): it is the owner that recovers an expired
-  provider client, updates the consumer's parameters or schedules an upgrade.
+  [embedding.md](embedding.md)): it is the owner that updates the consumer's
+  parameters or schedules an upgrade. It never recovers a client (below).
   A handover is two transactions: `MsgUpdateConsumer` on the provider, and an
   `owner-exec` carrying the consumer's `MsgUpdateParams` with the new
   `owner_address` on the consumer, since the provider seeds the owner once.
@@ -138,16 +138,16 @@ Each declaration is validated before it binds (an active tendermint client of
 the right chain id with a registered counterparty; on the provider side also a
 trusting period above the downtime challenge horizon) and is permanent once
 accepted ([security-model.md](security-model.md)). A pinned client that later
-expires is recovered in place, under the same id, by the chain's authority:
-on the reference consumer the owner wraps ibc-go's `MsgRecoverClient`, signed
-by the consumer module account that `query vaasconsumer owner-authority`
-prints, in `consumerd tx vaasconsumer owner-exec recover.json --from <owner>`.
-Restricted mode admits that recovery, and no upgrade or parameter change: a
-fix that needs new code is an off-chain coordinated halt or hard fork. The
-recovery is not relaying, so it pays the fee gates like any transaction after
-the pin: on a photon-fees consumer the owner pays it in vouchers, and while the
-client is expired no new voucher can arrive, so keep some on the owner's
-account. VSC delivery starts at the first epoch boundary after the
+expires or is frozen is recovered in place, under the same id, and on the
+reference consumer not by the owner: ibc-go's `MsgRecoverClient` substitutes
+another client's state without checking which chain it tracks, so an owner
+recovery could hand the consumer's validator set to a chain the owner runs, and
+`owner-exec` refuses it. A dead provider client takes a coordinated hard fork
+of the consumer by its validators. With VSC packets every epoch the client
+lapses mainly during a long pause, when nothing refreshes it: keep it updated
+through the pause ([consumer-downtime.md](consumer-downtime.md) section 9).
+Restricted mode admits no upgrade or parameter change either: a fix that needs
+new code is an off-chain coordinated halt or hard fork. VSC delivery starts at the first epoch boundary after the
 provider-side declaration. In localnet and e2e the relayer is the `ts-relayer`
 and the declarations are scripted; see
 [consumer-lifecycle.md](consumer-lifecycle.md) phase 3 and the localnet

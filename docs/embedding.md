@@ -209,6 +209,8 @@ it is expired or frozen, fails the resume with instructions to bundle
 way. ibc-go's `RecoverClient` handler compares `msg.Signer` against the keeper's
 authority and rejects anything else with `ErrUnauthorized`; an authority no one
 can act as makes an expired provider client on the consumer side permanent.
+The reference consumer makes it so on purpose (below): its owner may not
+recover a client, and a dead provider client takes a coordinated hard fork.
 
 The reference consumer names the consumer module account, and wires
 x/consensus so the block parameters are among what that account governs. Its
@@ -220,16 +222,33 @@ router, all or nothing. Nothing else is impersonated: a carried message signed
 by any other account, the gov module's included, is refused, so the owner
 holds exactly the authorities the app grants the consumer module and no more.
 The consumer module account is a blocked address in the bank keeper, so no
-funds can reach it for the owner to move. The admission and fee rules judge an
-owner exec by the messages it carries (a client recovery is IBC traffic
-whoever submits it; a parameter update is not), and the disabled modules stay
-disabled inside it. `query vaasconsumer owner-authority` prints the account to
+funds can reach it for the owner to move. The admission and fee rules never
+treat an owner exec as infrastructure: it is refused before the pin and in
+restricted mode, and it pays the fee gates like any user transaction. The
+disabled modules stay disabled inside it.
+
+**The owner never recovers a client.** An exec carrying `MsgRecoverClient` is
+refused outright, and so is one carrying any message that dispatches messages
+of its own (authz's `MsgExec`, a governance proposal), which could hide one. A recovery substitutes another client's state, and ibc-go
+does not compare the chain the substitute tracks (`IsMatchingClientState`
+blanks the chain id): on the provider client, the owner could swap in a client
+of a chain it runs, which would then sign the validator-set packets that set
+the consumer's validators and the transfers that mint photon vouchers. The
+consumer's security would rest on one key instead of the provider's
+validators. A dead provider client is revived by a coordinated hard fork of the
+consumer by those validators instead. A live consumer keeps its client fresh
+with every VSC packet; the case to plan for is a long pause, when no packet
+flows and the client must be updated on its own
+([consumer-downtime.md](consumer-downtime.md) section 9). The owner's other
+powers are not of that kind: a parameter change is the chain's own policy, and
+a scheduled upgrade can halt the chain at its height but take nothing over,
+since validators may skip it (`--unsafe-skip-upgrades`). `query vaasconsumer owner-authority` prints the account to
 sign with and the owner that may submit.
 
 An exec is refused if it leaves either of two states behind: the pinned
-provider client tracking a chain id other than the provider's, which a
-recovery could substitute and nothing could move back (so the pin's coherence
-rule holds for its recovery too); or an `owner_address` nobody can sign as,
+provider client tracking a chain id other than the provider's, which nothing
+could move back (the pin's coherence rule holds after every exec); or an
+`owner_address` nobody can sign as,
 empty, undecodable or the consumer module account itself, which would leave
 the chain with no authority for good.
 
@@ -244,15 +263,16 @@ are kept from the store. Read the current set back first with
 `consumerd query vaasconsumer params -o json` and edit it.
 
 **A consumer with a community of its own wires `x/gov` and names the gov module
-account instead.** The owner then holds nothing after the pin. Passing the
+account instead.** The owner then holds nothing after the pin, and a client
+recovery is the community's decision, voted like any proposal. Passing the
 conventional gov address and wiring no gov module is the one combination that
 looks correct and cannot work: it is silent until recovery is needed, and then
 terminal.
 
 **What restricted mode leaves the authority.** While a consumer is in debt or
 its validator set is stale (section 6), on-chain recovery needs only relayer
-traffic and, for an expired provider client, a client recovery: both pass, an
-owner exec carrying `MsgRecoverClient` included. A fix that needs new code is
+traffic and, where governance is wired, a client recovery carried by a
+proposal; an owner exec is not admitted. A fix that needs new code is
 an off-chain coordinated halt or hard fork, not an on-chain upgrade, so
 restricted mode admits no upgrade and no parameter change (ibc-go's
 `MsgIBCSoftwareUpgrade` and `MsgUpdateParams` included), from the owner or from
@@ -578,7 +598,7 @@ without.
 | `AppendSendRestriction(FeePoolSendRestriction())` | silent, user-triggerable | unattributable fee-pool balance |
 | `ProviderKeeper.Hooks()` on staking | silent | duplicate consumer consensus addresses; orphaned key assignments and stranded downtime/fee bookkeeping after rotation or removal; no immediate post-rotation snapshot; accused stake unbonds unheld while an equivocation punishment waits |
 | `ProviderKeeper.SetGovKeeper(...)` | **panic at the first block** | "provider module: no gov keeper wired" |
-| An authority the chain can act as: `x/gov` wired and named, or the consumer module account named with `ConsumerKeeper.SetMessageRouter` | silent until recovery is needed, then terminal | `MsgRecoverClient` unreachable; a dead client is permanent (without the router, every `MsgOwnerExec` fails with "the app wires no message router") |
+| An authority the chain can act as: `x/gov` wired and named, or the consumer module account named with `ConsumerKeeper.SetMessageRouter` | silent until the authority is needed, then terminal | no parameter change, upgrade or (with `x/gov`) client recovery can ever pass; without the router, every `MsgOwnerExec` fails with "the app wires no message router" |
 | `x/evidence` on the provider | silent | provider-native double-signs unpunished |
 | `consumerante.NewMsgFilterDecorator` | silent | safe mode and debt gating cease to exist |
 | `consumerante.NewPhotonFeeDecorator` | silent | the photon-only fee policy ceases to exist; any denom pays |
