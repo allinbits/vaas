@@ -94,6 +94,8 @@ func TestIsPinnedClientRelayTx(t *testing.T) {
 		{name: "a standalone update at the latest height", msgs: []sdk.Msg{updateTo(pinned, latest)}},
 		{name: "a standalone update to an older height", msgs: []sdk.Msg{updateTo(pinned, latest-1)}},
 		{name: "standalone updates, one to an older height", msgs: []sdk.Msg{updateTo(pinned, latest+1), updateTo(pinned, latest-1)}},
+		{name: "standalone updates, the second backfilling below the first", msgs: []sdk.Msg{updateTo(pinned, latest+5), updateTo(pinned, latest+2)}},
+		{name: "standalone updates to the same newer height", msgs: []sdk.Msg{updateTo(pinned, latest+1), updateTo(pinned, latest+1)}},
 		{name: "a standalone update with no header", msgs: []sdk.Msg{updateOf(pinned)}},
 		{name: "a standalone misbehaviour", msgs: []sdk.Msg{misbehaviourOf(pinned)}},
 		{name: "a newer update of another client", msgs: []sdk.Msg{updateTo(other, latest+1)}},
