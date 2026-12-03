@@ -113,15 +113,15 @@ func NewFeeExemptTxFeeChecker(k FeeExemptionKeeper) authante.TxFeeChecker {
 // and packet deliveries) minus the user-originated raw send, the pin, and
 // governance. Narrower than the admission filter's pre-pin allowance, which
 // also lets the transfer application's own messages through: those are user
-// traffic and pay the floor from the first block. An owner exec counts as
-// the messages it carries (ownerExecFlattened).
+// traffic and pay the floor from the first block, and so is an owner exec,
+// which carries the chain's authority.
 func isBootstrapInfrastructureTx(msgs []sdk.Msg) bool {
 	if len(msgs) == 0 {
 		return false
 	}
 	sendPacketURL := sdk.MsgTypeURL(&channeltypesv2.MsgSendPacket{})
 	pinURL := sdk.MsgTypeURL(&consumertypes.MsgSetProviderClient{})
-	for _, msg := range ownerExecFlattened(msgs) {
+	for _, msg := range msgs {
 		url := sdk.MsgTypeURL(msg)
 		switch {
 		case url == sendPacketURL:

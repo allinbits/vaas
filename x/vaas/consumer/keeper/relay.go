@@ -214,9 +214,11 @@ func (k Keeper) authenticateProviderChainID(ctx sdk.Context, consumerClientID st
 // provider's chain id and race the relayer's first delivery.
 //
 // From the moment it is set the pin is permanent. If the pinned client dies
-// (expires, is frozen), packet flow halts until the chain's authority revives it in
-// place via ibc-go's MsgRecoverClient, which substitutes fresh client state
-// under the SAME client id -- the pin survives recovery unchanged.
+// (expires, is frozen), packet flow halts until it is revived in place, under
+// the SAME client id -- by ibc-go's MsgRecoverClient where a governance
+// authority may submit it, by a coordinated hard fork on the reference
+// consumer, whose owner may not (see OwnerExec) -- and the pin survives the
+// recovery unchanged.
 func (k Keeper) enforcePinnedProviderClient(ctx sdk.Context, consumerClientID string) error {
 	pinned, found := k.GetProviderClientID(ctx)
 	if !found || pinned == "" {

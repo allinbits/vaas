@@ -195,7 +195,23 @@ func TestOwnerExecRefusesNestingUnknownRoutesAndFailures(t *testing.T) {
 	require.Empty(t, f.router.executed)
 }
 
-// The pin's coherence rule holds for its recovery: an exec that leaves the
+// The owner never recovers a client: a recovery could substitute a client of
+// a chain the owner runs, alone or next to other messages.
+func TestOwnerExecRefusesAClientRecovery(t *testing.T) {
+	f := newOwnerExecFixture(t)
+	authority := types.OwnerExecAuthority().String()
+	recovery := &clienttypes.MsgRecoverClient{SubjectClientId: pinClientID, SubstituteClientId: "07-tendermint-9", Signer: authority}
+
+	_, err := f.srv.OwnerExec(f.ctx, ownerExecOf(t, pinOwner, recovery))
+	require.ErrorIs(t, err, types.ErrInvalidOwnerExec)
+	require.ErrorContains(t, err, "cannot recover a client")
+
+	_, err = f.srv.OwnerExec(f.ctx, ownerExecOf(t, pinOwner, clientParamsUpdate(types.OwnerExecAuthority()), recovery))
+	require.ErrorIs(t, err, types.ErrInvalidOwnerExec)
+	require.Empty(t, f.router.executed, "nothing executes when the exec carries a recovery")
+}
+
+// The pin's coherence rule holds after every exec: one that leaves the
 // pinned provider client tracking another chain id is refused as a whole.
 func TestOwnerExecRefusesLeavingTheProviderClientOnAnotherChain(t *testing.T) {
 	f := newOwnerExecFixture(t)

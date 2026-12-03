@@ -58,37 +58,12 @@ func NewMsgFilterDecorator(k ConsumerKeeper) MsgFilterDecorator {
 	}
 }
 
-// ownerExecFlattened returns msgs with every MsgOwnerExec replaced by the
-// messages it carries, so the admission and fee rules judge the owner's
-// transactions by what they execute (a recovery of the provider client is
-// IBC core traffic whoever submits it; a parameter change is not). An owner
-// exec whose messages cannot be unpacked is kept as is, and no rule admits
-// it; the handler refuses a nested one, which stays an owner exec here for
-// the same reason.
-func ownerExecFlattened(msgs []sdk.Msg) []sdk.Msg {
-	out := make([]sdk.Msg, 0, len(msgs))
-	for _, msg := range msgs {
-		exec, ok := msg.(*consumertypes.MsgOwnerExec)
-		if !ok {
-			out = append(out, msg)
-			continue
-		}
-		inner, err := exec.GetMsgs()
-		if err != nil || len(inner) == 0 {
-			out = append(out, msg)
-			continue
-		}
-		out = append(out, inner...)
-	}
-	return out
-}
-
 // isAllowedBootstrapTx reports whether every message in the tx is allowed
 // while no provider client is pinned: IBC messages, the pin message itself,
-// and governance. An owner exec counts as the messages it carries
-// (ownerExecFlattened).
+// and governance. An owner exec is none of these: it carries the chain's
+// authority, which bootstrap traffic never needs.
 func isAllowedBootstrapTx(msgs []sdk.Msg) bool {
-	for _, msg := range ownerExecFlattened(msgs) {
+	for _, msg := range msgs {
 		msgType := sdk.MsgTypeURL(msg)
 		switch {
 		case strings.HasPrefix(msgType, "/ibc."):
@@ -135,12 +110,13 @@ func (mfd MsgFilterDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bo
 	// their messages directly with their own keys; authz wrapping is not part of
 	// any realistic relayer flow and is therefore rejected here.
 	//
-	// On-chain recovery needs nothing else: relayer traffic, and for an
-	// expired provider client a client recovery (MsgRecoverClient), an
-	// owner exec carrying the recovery included (it is judged by what it
-	// carries). A fix that needs new code is an off-chain coordinated halt
-	// or hard fork, not an on-chain upgrade, so no upgrade or parameter
-	// change is admitted, by the owner, by governance or anyone else.
+	// On-chain recovery needs nothing else: relayer traffic, and, where the
+	// app wires governance, a client recovery (MsgRecoverClient) carried by
+	// a proposal. An owner exec is not admitted at all: the owner never
+	// recovers a client (see OwnerExec), and a fix that needs new code is an
+	// off-chain coordinated halt or hard fork, not an on-chain upgrade, so
+	// no upgrade or parameter change is admitted, by the owner, by
+	// governance or anyone else.
 	//
 	// /cosmos.gov.* keeps a wired governance module's own traffic (votes,
 	// deposits) alive. A proposal is admitted only when every message it
@@ -205,15 +181,14 @@ func msgTypeURLs(msgs ...sdk.Msg) map[string]bool {
 
 // isAllowedRestrictedTx reports whether every message in the tx may pass
 // restricted mode: the IBC relayer and client-recovery messages of
-// restrictedIBCMsgs, and governance. An owner exec counts as the messages it carries (ownerExecFlattened). A
-// gov v1 proposal passes only when the messages it carries pass these same
-// rules; a legacy content proposal, whose content cannot be judged, never
-// does.
+// restrictedIBCMsgs, and governance; an owner exec never does. A gov v1
+// proposal passes only when the messages it carries pass these same rules; a
+// legacy content proposal, whose content cannot be judged, never does.
 func isAllowedRestrictedTx(msgs []sdk.Msg) bool {
 	legacyProposalURL := sdk.MsgTypeURL(&govv1beta1.MsgSubmitProposal{})
 	legacyContentURL := sdk.MsgTypeURL(&govv1.MsgExecLegacyContent{})
 	govParamsURL := sdk.MsgTypeURL(&govv1.MsgUpdateParams{})
-	for _, msg := range ownerExecFlattened(msgs) {
+	for _, msg := range msgs {
 		url := sdk.MsgTypeURL(msg)
 		switch {
 		case restrictedIBCMsgs[url]:

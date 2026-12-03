@@ -116,7 +116,7 @@ func TestSetProviderClientOnlyOnce(t *testing.T) {
 	f.mocks.ClientCounterparties[other] = clientv2types.CounterpartyInfo{ClientId: "07-tendermint-8"}
 	_, err = f.srv.SetProviderClient(f.ctx, &types.MsgSetProviderClient{Signer: pinOwner, ClientId: other})
 	require.ErrorIs(t, err, types.ErrInvalidProviderClient,
-		"the pin is permanent; a dead client is recovered in place via MsgRecoverClient")
+		"the pin is permanent; a dead client is recovered in place")
 
 	pinned, _ := f.k.GetProviderClientID(f.ctx)
 	require.Equal(t, pinClientID, pinned)

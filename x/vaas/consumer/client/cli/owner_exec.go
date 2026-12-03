@@ -27,17 +27,17 @@ reference consumer app names for IBC, upgrades, consensus and every module's
 parameters. Only the owner the provider seeded into the consumer params may
 submit it; every message in the file must name that account as its signer
 ("query vaasconsumer owner-authority" prints it), and the messages execute in
-order, all or nothing.
+order, all or nothing. A client recovery (MsgRecoverClient) is refused: it
+could substitute a client of another chain for the provider client.
 
 The file holds the messages proto-JSON encoded, like a governance proposal's:
 
 {
   "messages": [
     {
-      "@type": "/ibc.core.client.v1.MsgRecoverClient",
-      "subject_client_id": "07-tendermint-0",
-      "substitute_client_id": "07-tendermint-1",
-      "signer": "<owner-authority>"
+      "@type": "/ibc.core.client.v1.MsgUpdateParams",
+      "signer": "<owner-authority>",
+      "params": {"allowed_clients": ["07-tendermint"]}
     }
   ]
 }`,
