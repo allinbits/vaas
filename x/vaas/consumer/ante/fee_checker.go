@@ -7,6 +7,7 @@ import (
 
 	clienttypes "github.com/cosmos/ibc-go/v10/modules/core/02-client/types"
 	channeltypesv2 "github.com/cosmos/ibc-go/v10/modules/core/04-channel/v2/types"
+	ibcexported "github.com/cosmos/ibc-go/v10/modules/core/exported"
 
 	errorsmod "cosmossdk.io/errors"
 	sdkmath "cosmossdk.io/math"
@@ -20,10 +21,11 @@ import (
 
 // FeeExemptionKeeper is what the fee gates read to decide whether a
 // transaction is exempt (see feeExemptTx): whether a routable provider client
-// is pinned, and which client that is.
+// is pinned, which client that is, and the latest height it has reached.
 type FeeExemptionKeeper interface {
 	GetProviderClientID(ctx context.Context) (string, bool)
 	HasRoutableProviderClient(ctx context.Context) bool
+	ProviderClientLatestHeight(ctx context.Context) clienttypes.Height
 }
 
 // feeExemptTx reports whether the fee gates, the photon policy and the node
@@ -37,12 +39,15 @@ type FeeExemptionKeeper interface {
 //     pinned, at mempools that already run a floor;
 //   - once one is pinned, the relayer's work on that client
 //     (isPinnedClientRelayTx): deliveries, acknowledgements and timeouts,
-//     with the updates of that client that carry them. The relayer never
+//     with the updates of that client that carry them, and updates of that
+//     client on their own that move it to a newer height. The relayer never
 //     needs to hold the fee token, so packets, the photon transfers that
-//     bring the fee token included, always arrive.
+//     bring the fee token included, always arrive, and the client stays
+//     fresh between them.
 //
-// Everything else pays: after the pin, creating a client, updating any client
-// on its own, registering a counterparty and governance included. A standing
+// Everything else pays: after the pin, creating a client, updating another
+// client, updating the pinned one without moving it forward, registering a
+// counterparty and governance included. A standing
 // exemption for every IBC core message let anyone grow the chain's state for
 // free, at a cost no node setting could put back. A delivery is no such
 // lever: it carries a proof of a packet the provider committed, and the
@@ -53,16 +58,17 @@ func feeExemptTx(ctx context.Context, k FeeExemptionKeeper, msgs []sdk.Msg) bool
 		return isBootstrapInfrastructureTx(msgs)
 	}
 	clientID, ok := k.GetProviderClientID(ctx)
-	return ok && isPinnedClientRelayTx(msgs, clientID)
+	return ok && isPinnedClientRelayTx(msgs, clientID, func() ibcexported.Height {
+		return k.ProviderClientLatestHeight(ctx)
+	})
 }
 
 // NewFeeExemptTxFeeChecker returns the consumer's TxFeeChecker for
 // ante.NewDeductFeeDecorator. It mirrors atomone-sdk's default checker (the
 // node's minimum-gas-prices floor enforced at CheckTx, priority derived from
 // the gas price) with one exception: a transaction feeExemptTx exempts skips
-// the floor, bootstrap traffic before the pin and the relayer's deliveries on
-// the pinned client after it, the same transactions the photon policy
-// exempts.
+// the floor, bootstrap traffic before the pin and the relayer's work on the
+// pinned client after it, the same transactions the photon policy exempts.
 //
 // Floors on a photon-only chain belong in the voucher denom, or at zero: a
 // native-denom floor would reject the photon fees user transactions must pay.
@@ -129,15 +135,27 @@ func isBootstrapInfrastructureTx(msgs []sdk.Msg) bool {
 }
 
 // isPinnedClientRelayTx reports whether the tx is relayer work on the pinned
-// provider client and nothing else: every message is an IBC v2 delivery to
+// provider client and nothing else. Every message is an IBC v2 delivery to
 // it, an acknowledgement or timeout of a packet sent over it, or an update of
-// it, and at least one is not an update. A standalone client update is not
-// relaying, it only stores a consensus state.
-func isPinnedClientRelayTx(msgs []sdk.Msg, pinnedClientID string) bool {
+// it, and either:
+//
+//   - at least one is not an update: the updates carry the deliveries; or
+//   - all are updates, each with a header above the client's latest height
+//     (latestHeight, read only for such a transaction): they keep the client
+//     fresh between packets, through a pause included, as the relayer must.
+//
+// An update that moves the client forward stores one consensus state at a
+// provider height the client has not reached, so the exempt updates add at
+// most one consensus state per provider block, and the client prunes each
+// once it ages past the trusting period. An update that moves nothing
+// forward, a backfill to an older height or a misbehaviour, has no part in
+// keeping the client alive and pays.
+func isPinnedClientRelayTx(msgs []sdk.Msg, pinnedClientID string, latestHeight func() ibcexported.Height) bool {
 	if pinnedClientID == "" {
 		return false
 	}
 	relayed := false
+	var updates []*clienttypes.MsgUpdateClient
 	for _, msg := range msgs {
 		switch m := msg.(type) {
 		case *channeltypesv2.MsgRecvPacket:
@@ -159,11 +177,36 @@ func isPinnedClientRelayTx(msgs []sdk.Msg, pinnedClientID string) bool {
 			if m.ClientId != pinnedClientID {
 				return false
 			}
+			updates = append(updates, m)
 		default:
 			return false
 		}
 	}
-	return relayed
+	if relayed {
+		return true
+	}
+	if len(updates) == 0 {
+		return false
+	}
+	latest := latestHeight()
+	for _, update := range updates {
+		if !advancesClient(update, latest) {
+			return false
+		}
+	}
+	return true
+}
+
+// advancesClient reports whether the update carries a header above the
+// client's latest height. A misbehaviour, or a message that does not unpack,
+// advances nothing.
+func advancesClient(update *clienttypes.MsgUpdateClient, latest ibcexported.Height) bool {
+	clientMsg, err := clienttypes.UnpackClientMessage(update.ClientMessage)
+	if err != nil {
+		return false
+	}
+	header, ok := clientMsg.(interface{ GetHeight() ibcexported.Height })
+	return ok && header.GetHeight().GT(latest)
 }
 
 // txPriority is atomone-sdk's default naive priority (getTxPriority): the
