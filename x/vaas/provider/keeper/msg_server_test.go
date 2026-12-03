@@ -361,7 +361,7 @@ func TestSubmitConsumerDoubleVotingRefusesAConsumerThatIsNotLaunched(t *testing.
 			InfractionBlockHeader: header,
 		})
 		require.ErrorIs(t, err, vaastypes.ErrInvalidDoubleVotingEvidence, "consumer %d", consumerID)
-		require.ErrorContains(t, err, "is not launched")
+		require.ErrorContains(t, err, "has not launched or is deleted")
 	}
 	require.ErrorIs(t, providerKeeper.HandleConsumerDoubleVoting(ctx, deleted, nil, nil), vaastypes.ErrInvalidDoubleVotingEvidence)
 }
