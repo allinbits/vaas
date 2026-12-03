@@ -316,15 +316,22 @@ unpriced ([fee_checker.go](../x/vaas/consumer/ante/fee_checker.go)):
   `MsgSetProviderClient` is routable from the start;
 - once one is, the relayer's work on the pinned client: a transaction made
   only of IBC v2 deliveries to it, acknowledgements and timeouts of packets
-  sent over it, and updates of it, with at least one that is not an update.
-  The relayer never needs the fee token, so packets, the photon transfers that
-  bring the voucher included, always arrive.
+  sent over it, and updates of it, with at least one that is not an update;
+  or a transaction made only of updates of it, each carrying a header above
+  its latest height. The relayer never needs the fee token, so packets, the
+  photon transfers that bring the voucher included, always arrive, and the
+  client stays fresh between them, through a pause included.
 
-Everything else pays after the pin: creating a client, updating any client on
-its own, registering a counterparty, governance. A delivery is no free lever
-on the chain's state: it carries a proof of a packet the provider committed,
-and ibc-go's `RedundantRelayDecorator`, which the reference app wires last,
-refuses a transaction that only repeats deliveries already made. With
+Everything else pays after the pin: creating a client, updating another
+client, updating the pinned one without moving it forward, registering a
+counterparty, governance. A delivery is no free lever on the chain's state: it
+carries a proof of a packet the provider committed, and ibc-go's
+`RedundantRelayDecorator`, which the reference app wires last, refuses a
+transaction that only repeats deliveries already made. An update that moves
+the pinned client forward carries a header the provider's validators signed,
+which that decorator verifies at CheckTx, and stores one consensus state at a
+height the client has not reached: at most one per provider block, each
+pruned once it ages past the trusting period. With
 atomone-sdk's default checker in its place, a floor turns the bootstrap
 traffic and, after the pin, the relayer away at that node's mempool.
 
@@ -523,7 +530,7 @@ without.
 | `x/evidence` on the provider | silent | provider-native double-signs unpunished |
 | `consumerante.NewMsgFilterDecorator` | silent | safe mode and debt gating cease to exist |
 | `consumerante.NewPhotonFeeDecorator` | silent | the photon-only fee policy ceases to exist; any denom pays |
-| `consumerante.NewFeeExemptTxFeeChecker` in `NewDeductFeeDecorator` | silent, per node | a floor turns the bootstrap traffic and the relayer's deliveries away at that node's mempool |
+| `consumerante.NewFeeExemptTxFeeChecker` in `NewDeductFeeDecorator` | silent, per node | a floor turns the bootstrap traffic and the relayer's work on the pinned client away at that node's mempool |
 | `x/staking` from atomone-sdk, which asks `BeforeConsensusPubKeyRotation` | silent | a colliding rotation succeeds; the validator is dropped from that consumer's set |
 | `no_valupdates_staking` / `no_valupdates_genutil` on the provider | **fatal at genesis** | "validator InitGenesis updates already set by a previous module" |
 | Provider module after staking in `SetOrderEndBlockers` | silent | provider valset and every VSC packet lag one block |
