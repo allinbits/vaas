@@ -27,9 +27,6 @@ type mockConsumerKeeper struct {
 	vscStale            bool
 	routableClient      bool
 	photonFees          bool
-	// noVouchers models a chain whose bank supply of the photon voucher
-	// denom is zero.
-	noVouchers bool
 }
 
 func (m mockConsumerKeeper) GetProviderClientID(context.Context) (string, bool) {
@@ -50,10 +47,6 @@ func (m mockConsumerKeeper) IsVSCStale(context.Context) bool {
 
 func (m mockConsumerKeeper) HasRoutableProviderClient(context.Context) bool {
 	return m.providerClientFound && m.routableClient
-}
-
-func (m mockConsumerKeeper) HasSupply(_ context.Context, denom string) bool {
-	return denom == ExpectedPhotonDenom("07-tendermint-0") && !m.noVouchers
 }
 
 type mockTx struct {
@@ -283,20 +276,14 @@ func TestMsgFilterDecoratorBlocksRawSendPacketWhenInDebt(t *testing.T) {
 	require.True(t, nextCalled)
 }
 
-// Provider client established, in debt: a bank send made only of the photon
-// voucher passes (the relayer's refill path), one in any other denom or a
-// mixed one does not.
-func TestMsgFilterDecoratorAllowsVoucherSendsWhenInDebt(t *testing.T) {
+// Provider client established, in debt: a bank send is refused whatever it
+// moves, the photon voucher included. The relayer needs no voucher to
+// deliver (see isPinnedClientRelayTx), so restricted mode has no refill to
+// let through.
+func TestMsgFilterDecoratorRefusesVoucherSendsWhenInDebt(t *testing.T) {
 	voucher := ExpectedPhotonDenom("07-tendermint-0")
 	keeper := mockConsumerKeeper{providerClientFound: true, inDebt: true}
 
-	nextCalled, err := runDecorator(t, keeper, []sdk.Msg{&banktypes.MsgSend{Amount: sdk.NewCoins(sdk.NewInt64Coin(voucher, 100))}})
-	require.NoError(t, err)
-	require.True(t, nextCalled)
-
-	_, err = runDecorator(t, keeper, []sdk.Msg{&banktypes.MsgSend{Amount: sdk.NewCoins(sdk.NewInt64Coin("uatone", 100))}})
-	require.ErrorIs(t, err, consumertypes.ErrConsumerInDebt)
-
-	_, err = runDecorator(t, keeper, []sdk.Msg{&banktypes.MsgSend{Amount: sdk.NewCoins(sdk.NewInt64Coin(voucher, 100), sdk.NewInt64Coin("uatone", 1))}})
+	_, err := runDecorator(t, keeper, []sdk.Msg{&banktypes.MsgSend{Amount: sdk.NewCoins(sdk.NewInt64Coin(voucher, 100))}})
 	require.ErrorIs(t, err, consumertypes.ErrConsumerInDebt)
 }
