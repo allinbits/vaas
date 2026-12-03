@@ -143,10 +143,13 @@ on the reference consumer the owner wraps ibc-go's `MsgRecoverClient`, signed
 by the consumer module account that `query vaasconsumer owner-authority`
 prints, in `consumerd tx vaasconsumer owner-exec recover.json --from <owner>`.
 Restricted mode admits that recovery, and no upgrade or parameter change: a
-fix that needs new code is an off-chain coordinated halt or hard fork. VSC
-delivery starts at the first epoch boundary after the provider-side
-declaration. In localnet and e2e
-the relayer is the `ts-relayer` and the declarations are scripted; see
+fix that needs new code is an off-chain coordinated halt or hard fork. The
+recovery is not relaying, so it pays the fee gates like any transaction after
+the pin: on a photon-fees consumer the owner pays it in vouchers, and while the
+client is expired no new voucher can arrive, so keep some on the owner's
+account. VSC delivery starts at the first epoch boundary after the
+provider-side declaration. In localnet and e2e the relayer is the `ts-relayer`
+and the declarations are scripted; see
 [consumer-lifecycle.md](consumer-lifecycle.md) phase 3 and the localnet
 [app/README.md](../app/README.md).
 

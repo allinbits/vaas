@@ -13,9 +13,10 @@ import (
 // transaction, and a user's attempt at the same is refused as not the
 // owner's.
 //
-// Runs after the photon test, which leaves the owner and the user with
-// vouchers and the fee policy enforcing, and before the node fee floor is
-// raised.
+// Runs after the photon test, which leaves the user with vouchers and the
+// fee policy enforcing, and before the node fee floor is raised. The owner's
+// vouchers are bridged here: the relayer delivery that brings them is exempt
+// from the policy, the owner's exec is not.
 func (s *IntegrationTestSuite) testOwnerExec() {
 	consumerClientID := s.tendermintClientTracking(
 		s.consumerValRes[0].Container.ID, consumerBinary, consumerHomePath, s.cfg.providerChainID)
@@ -32,6 +33,12 @@ func (s *IntegrationTestSuite) testOwnerExec() {
 	s.Require().NoError(json.Unmarshal(stdout.Bytes(), &authority), "decoding the owner authority: %s", stdout.String())
 	s.Require().NotEmpty(authority.Authority)
 	s.Require().NotEmpty(authority.Owner, "the provider seeds the owner into the consumer params")
+
+	before := s.consumerVoucherBalance(authority.Owner, voucherDenom)
+	s.transferPhotonToConsumer(authority.Owner, "20000000")
+	s.Require().Eventuallyf(func() bool {
+		return s.consumerVoucherBalance(authority.Owner, voucherDenom) > before
+	}, 5*time.Minute, 5*time.Second, "photon vouchers for the owner never arrived on the consumer")
 
 	// The update carries the whole params back, with one entry changed; the
 	// CLI prints them proto-JSON encoded, which is what the message file
