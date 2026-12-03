@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/ory/dockertest/v3/docker"
+
+	"github.com/cosmos/cosmos-sdk/types/bech32"
 )
 
 // testOwnerExec: the consumer's owner holds the reference consumer's
@@ -38,14 +40,23 @@ func (s *IntegrationTestSuite) testOwnerExec() {
 	s.Require().NotEmpty(authority.Authority)
 	s.Require().NotEmpty(authority.Owner, "the provider seeds the owner into the consumer params")
 
-	before := s.consumerVoucherBalance(authority.Owner, voucherDenom)
+	// The consumer params keep the owner as the provider wrote it, under the
+	// provider's prefix, and the owner check compares address bytes. A
+	// transfer and a balance query address the consumer, so they take the
+	// owner under the consumer's prefix.
+	_, ownerBytes, err := bech32.DecodeAndConvert(authority.Owner)
+	s.Require().NoError(err, "decoding the owner %s", authority.Owner)
+	ownerOnConsumer, err := bech32.ConvertAndEncode(consumerBech32Prefix, ownerBytes)
+	s.Require().NoError(err)
+
+	before := s.consumerVoucherBalance(ownerOnConsumer, voucherDenom)
 	sent := time.Now()
-	s.transferPhotonToConsumer(authority.Owner, "20000000")
+	s.transferPhotonToConsumer(ownerOnConsumer, "20000000")
 	if !s.Eventually(func() bool {
-		return s.consumerVoucherBalance(authority.Owner, voucherDenom) > before
+		return s.consumerVoucherBalance(ownerOnConsumer, voucherDenom) > before
 	}, 5*time.Minute, 5*time.Second) {
 		s.Require().Failf("photon vouchers for the owner never arrived on the consumer",
-			"owner %s, voucher %s\n%s", authority.Owner, voucherDenom, s.consumerReceiveRecord(authority.Owner, sent))
+			"owner %s, voucher %s\n%s", ownerOnConsumer, voucherDenom, s.consumerReceiveRecord(ownerOnConsumer, sent))
 	}
 
 	// The update carries the whole params back, with one entry changed; the
