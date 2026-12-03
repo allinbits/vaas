@@ -20,18 +20,18 @@ import (
 // and raises the floor to the voucher denom once that is known. This scenario
 // does exactly that, restarting the suite's only consumer validator with a
 // floor of 0.01 voucher per gas unit, and then checks the floor the way
-// NewBootstrapExemptTxFeeChecker applies it once the provider client is
-// pinned:
+// NewFeeExemptTxFeeChecker applies it once the provider client is pinned:
 //
 //  1. a user transaction paying less than the floor in the voucher denom is
 //     rejected at CheckTx, which also proves the floor is live on the
 //     restarted node;
 //  2. a user transaction paying exactly the floor commits;
-//  3. an IBC core message paying less than the floor is rejected at CheckTx:
-//     the bootstrap exemption ended with the pin;
-//  4. the relayer, funded with vouchers before the pin and paying the
-//     consumer in them after it, keeps delivering through the floor: the VSC
-//     flow resumes and a fresh photon transfer lands.
+//  3. an IBC core message that is not relaying on the pinned client, paying
+//     less than the floor, is rejected at CheckTx: the bootstrap exemption
+//     ended with the pin;
+//  4. the relayer, which pays the consumer in the native denom and never in
+//     vouchers, keeps delivering: its work on the pinned client is exempt,
+//     so the VSC flow resumes and a fresh photon transfer lands.
 //
 // The floor stays in place for the rest of the suite, so every later
 // scenario, the consumer genesis round-trip included (it copies app.toml),
@@ -103,7 +103,7 @@ func (s *IntegrationTestSuite) testNodeFeeFloor() {
 	s.Run("an IBC core message below the floor is rejected at CheckTx once pinned", func() {
 		// The bootstrap exemption ended with the pin: registering a
 		// counterparty is IBC core traffic, free before the pin, and pays the
-		// floor like everything else after it. The registration itself would
+		// floor like everything but relaying on the pinned client after it. The registration itself would
 		// be refused at execution (the client already has one); the fee floor
 		// refuses the transaction first. The merkle prefix goes to the CLI
 		// base64-encoded, part by part: "ibc" and an empty second part.
@@ -130,10 +130,10 @@ func (s *IntegrationTestSuite) testNodeFeeFloor() {
 		s.Require().Contains(res.RawLog, "insufficient fee", "the rejection must come from the fee floor: %s", res.RawLog)
 	})
 
-	s.Run("relayer traffic pays the floor in vouchers", func() {
+	s.Run("relayer deliveries on the pinned client are exempt from the floor", func() {
 		// VSC packets reach the consumer in relayer transactions paying the
-		// voucher denom at a gas price above the floor: the flow resuming
-		// past the restart means they are admitted and paid.
+		// native denom: the flow resuming past the restart means they are
+		// still admitted.
 		s.waitForConsumerSync("0")
 
 		// The sharper proof: the packet delivering a fresh transfer must pass
