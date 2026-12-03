@@ -223,8 +223,8 @@ message ConsumerInitializationParameters {
   int64 historical_entries = 7;
   // How long the consumer may go without receiving a VSC packet before its
   // tx admission gate enters restricted mode, which admits IBC relayer and
-  // client-recovery traffic, governance (a new proposal only when every
-  // message it carries is such traffic), and photon voucher refills.
+  // client-recovery traffic and governance (a new proposal only when every
+  // message it carries is such traffic).
   google.protobuf.Duration safe_mode_threshold = 8
       [ (gogoproto.nullable) = false, (gogoproto.stdduration) = true ];
 }
