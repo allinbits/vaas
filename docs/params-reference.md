@@ -169,11 +169,10 @@ The per-consumer-chain settings, held on the consumer. Source:
 | `historical_entries` | int64 | `> 0` | `10000` (staking default) |
 | `unbonding_period` | duration | `> 0` | provider default unbonding minus 1 day (about 20 days) |
 | `safe_mode_threshold` | duration | `> 0` | `3h` |
-| `owner_address` | string | empty, or a bech32 address under any prefix | empty; the provider seeds the consumer's registered owner, rendered under the provider's prefix. It is the account that may pin the provider client with `MsgSetProviderClient` (the governance authority always may; see [security-model.md](security-model.md)) |
+| `owner_address` | bech32 address, any prefix | decodable, or empty | empty; the provider seeds the consumer's registered owner at launch, rendered under the provider's prefix. It is the account that may pin the provider client with `MsgSetProviderClient` and submit an `owner-exec` (the chain's authority always may; see [security-model.md](security-model.md)) |
 | `signed_blocks_window` | int64 | `> 0` | `600` (provider-owned) |
 | `min_signed_per_window` | LegacyDec | `(0, 1)` | `0.5` (provider-owned) |
 | `photon_fees_enabled` | bool | none | `false` |
-| `owner_address` | bech32 address, any prefix | decodable, or empty | the consumer's owner on the provider, seeded at launch |
 
 **Where set:** these values arrive in the consumer genesis that the provider
 builds at launch (`MakeConsumerGenesis`), seeded from the per-consumer
