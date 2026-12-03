@@ -191,7 +191,7 @@ func (s *ByzantineConsumerIntegrationTestSuite) testForkFreezesAndPausesWithoutP
 			before[i] = state{jailed, tokens, s.signingInfoTombstoned(v.consAddr)}
 		}
 		equivocationsBefore := len(s.mustPendingEquivocations(consumerID))
-		downtimeBefore := len(s.queryPendingDowntimeSlashes(consumerID))
+		downtimeBefore := len(s.mustPendingDowntimeSlashes(consumerID))
 
 		path := s.fabricateFork(clientID)
 		stdout, stderr, err := s.dockerExec(s.providerValRes[0].Container.ID, []string{
@@ -221,7 +221,7 @@ func (s *ByzantineConsumerIntegrationTestSuite) testForkFreezesAndPausesWithoutP
 			"the fork must queue no equivocation punishment")
 		// The pause cancels the consumer's pending downtime accusations, so
 		// their count may only fall.
-		s.Require().LessOrEqualf(len(s.queryPendingDowntimeSlashes(consumerID)), downtimeBefore,
+		s.Require().LessOrEqualf(len(s.mustPendingDowntimeSlashes(consumerID)), downtimeBefore,
 			"the fork must queue no downtime accusation")
 
 		proposalID := s.submitProposalWithVote(s.resumeProposalJSON(consumerID, "Resume consumer (forked)"), "yes", "PROPOSAL_STATUS_FAILED")

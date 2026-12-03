@@ -14,15 +14,19 @@ import (
 // validator signing from that height on would have to answer for. Windows
 // that began earlier may still arrive after a node restart and are not
 // counted.
-func (s *MultiValidatorIntegrationTestSuite) pendingSlashesStartingAtOrAfter(consumerID string, height int64) int {
+func (s *MultiValidatorIntegrationTestSuite) pendingSlashesStartingAtOrAfter(consumerID string, height int64) (int, error) {
+	slashes, err := s.queryPendingDowntimeSlashes(consumerID)
+	if err != nil {
+		return 0, err
+	}
 	n := 0
-	for _, slash := range s.queryPendingDowntimeSlashes(consumerID) {
+	for _, slash := range slashes {
 		start, err := strconv.ParseInt(slash.WindowStartHeight, 10, 64)
 		if err == nil && start >= height {
 			n++
 		}
 	}
-	return n
+	return n, nil
 }
 
 // testOfflineValidatorIsSlashedAndRecovers: val2's consumer node stops while
@@ -57,7 +61,8 @@ func (s *MultiValidatorIntegrationTestSuite) testOfflineValidatorIsSlashedAndRec
 
 		s.T().Log("waiting for the provider to queue a pending downtime slash against val2...")
 		s.Require().Eventuallyf(func() bool {
-			return s.pendingSlashesOf(consumerID, val2.consAddr) > 0
+			n, err := s.pendingSlashesOf(consumerID, val2.consAddr)
+			return err == nil && n > 0
 		}, 6*time.Minute, 5*time.Second,
 			"the provider never queued a pending downtime slash against val2 on consumer %s", consumerID)
 
@@ -101,7 +106,9 @@ func (s *MultiValidatorIntegrationTestSuite) testOfflineValidatorIsSlashedAndRec
 		// in flight; none may name a window that began after it.
 		deadline := time.Now().Add(120 * time.Second)
 		for time.Now().Before(deadline) {
-			s.Require().Zerof(s.pendingSlashesStartingAtOrAfter(consumerID, restartHeight),
+			n, err := s.pendingSlashesStartingAtOrAfter(consumerID, restartHeight)
+			s.Require().NoError(err)
+			s.Require().Zerof(n,
 				"a downtime accusation names a window that began after val2's restart at height %d", restartHeight)
 			time.Sleep(5 * time.Second)
 		}
