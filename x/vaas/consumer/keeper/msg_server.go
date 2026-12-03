@@ -7,6 +7,7 @@ import (
 
 	abci "github.com/cometbft/cometbft/abci/types"
 
+	clienttypes "github.com/cosmos/ibc-go/v10/modules/core/02-client/types"
 	ibcexported "github.com/cosmos/ibc-go/v10/modules/core/exported"
 	ibctmtypes "github.com/cosmos/ibc-go/v10/modules/light-clients/07-tendermint"
 
@@ -72,9 +73,10 @@ func (k msgServer) UpdateParams(goCtx context.Context, msg *types.MsgUpdateParam
 //
 // The pin is permanent. Client ids are identity here -- the photon fee denom
 // derives from the pinned client, and the provider keys downtime state by its
-// own client ids -- so a pin that died is recovered in place by the chain's
-// authority via ibc-go's MsgRecoverClient, which substitutes fresh client state under the
-// same client id. Authorization compares decoded address bytes rather than
+// own client ids -- so a pin that died is recovered in place, under the same
+// client id: by ibc-go's MsgRecoverClient where the app wires a governance
+// authority that may submit it, and otherwise (the reference consumer, whose
+// owner may not, see OwnerExec) by a coordinated hard fork. Authorization compares decoded address bytes rather than
 // bech32 strings: the provider seeds the owner rendered under its own prefix,
 // while the signer arrives rendered under the consumer's.
 func (k msgServer) SetProviderClient(goCtx context.Context, msg *types.MsgSetProviderClient) (*types.MsgSetProviderClientResponse, error) {
@@ -87,7 +89,7 @@ func (k msgServer) SetProviderClient(goCtx context.Context, msg *types.MsgSetPro
 
 	if pinned, found := k.GetProviderClientID(ctx); found && pinned != "" {
 		return nil, errorsmod.Wrapf(types.ErrInvalidProviderClient,
-			"provider client already pinned to %s; the pin is permanent (recover a dead client in place via MsgRecoverClient)", pinned)
+			"provider client already pinned to %s; the pin is permanent (a dead client is recovered in place, under the same id)", pinned)
 	}
 
 	providerChainID, found := k.GetProviderChainId(ctx)
@@ -173,6 +175,17 @@ func (k msgServer) isConsumerOwner(ctx sdk.Context, signer string) bool {
 // one the provider seeded into the consumer params, matched on raw address
 // bytes like the pin's; the message cannot nest.
 //
+// The owner never recovers a client (ibc-go's MsgRecoverClient). A recovery
+// substitutes another client's state, and ibc-go does not compare the chain
+// the substitute tracks: on the provider client, the owner could swap in a
+// client of a chain it runs, which then signs the validator-set packets that
+// set the consumer's validators and the transfers that mint photon vouchers.
+// The consumer's security would rest on the owner's key instead of the
+// provider's validators. An expired or frozen provider client is recovered
+// by a coordinated hard fork of the consumer by its validators instead; a
+// client that only lapses while its consumer is paused is avoided by
+// updating it during the pause (docs/consumer-downtime.md).
+//
 // Execution is all or nothing: the transaction fails on the first message
 // that is refused or fails, and the events of the executed messages are
 // emitted with the index of the message they came from.
@@ -191,6 +204,14 @@ func (k msgServer) OwnerExec(goCtx context.Context, msg *types.MsgOwnerExec) (*t
 	}
 	if len(msgs) == 0 {
 		return nil, errorsmod.Wrap(types.ErrInvalidOwnerExec, "no messages to execute")
+	}
+
+	for i, inner := range msgs {
+		if _, recovery := inner.(*clienttypes.MsgRecoverClient); recovery {
+			return nil, errorsmod.Wrapf(types.ErrInvalidOwnerExec,
+				"message %d (%s): the owner cannot recover a client, which could substitute a client of another chain; a dead provider client takes a coordinated hard fork",
+				i, sdk.MsgTypeURL(inner))
+		}
 	}
 
 	authority := types.OwnerExecAuthority()
@@ -241,12 +262,13 @@ func (k msgServer) OwnerExec(goCtx context.Context, msg *types.MsgOwnerExec) (*t
 
 // providerClientCoherent reports, as an error, that the pinned provider
 // client tracks a chain id other than the provider's: the one state an owner
-// exec may not leave behind. A recovery (MsgRecoverClient) substitutes a
-// client of any chain id, and the pin's coherence rule (SetProviderClient)
-// holds for its recovery too; a pin left tracking another chain would accept
-// no packet (relay.go, authenticateProviderChainID) and could never be moved
-// back. Nothing is checked while no client is pinned, or while the pinned
-// client has no state.
+// exec may not leave behind, whatever it carried (a recovery, the one message
+// that substitutes a client of any chain id, is refused before this). The
+// pin's coherence rule (SetProviderClient) holds after every exec; a pin left
+// tracking another chain would accept no packet (relay.go,
+// authenticateProviderChainID) and could never be moved back. Nothing is
+// checked while no client is pinned, or while the pinned client has no
+// state.
 func (k Keeper) providerClientCoherent(ctx sdk.Context) error {
 	clientID, found := k.GetProviderClientID(ctx)
 	if !found || clientID == "" {
@@ -266,7 +288,7 @@ func (k Keeper) providerClientCoherent(ctx sdk.Context) error {
 	}
 	if tmClientState.ChainId != providerChainID {
 		return errorsmod.Wrapf(types.ErrInvalidOwnerExec,
-			"the pinned provider client %s tracks chain id %s, not the provider chain id %s: a recovery must substitute a client of the provider chain",
+			"the pinned provider client %s tracks chain id %s, not the provider chain id %s",
 			clientID, tmClientState.ChainId, providerChainID)
 	}
 	return nil
