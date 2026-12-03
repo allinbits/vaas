@@ -228,12 +228,13 @@ waives it, and the photon policy prices nothing, for two kinds of transaction:
 bootstrap traffic (IBC core minus the raw ICS-20 v2 send, governance, the pin)
 while no routable provider client is pinned, and, from the pin on, the
 relayer's work on the pinned client: deliveries, acknowledgements and timeouts
-with the updates of that client that carry them. The relayer therefore needs
-no voucher and keeps paying the consumer in whatever its gas price names, and
-VSC packets and the vouchers themselves always arrive. Every other transaction
-pays after the pin, a standalone client update, a client creation or a
-counterparty registration included. VSC packets arrive every epoch, so the
-pinned client is kept fresh by the updates that come with them.
+with the updates of that client that carry them, and updates of that client on
+their own that move it to a newer height. The relayer therefore needs no
+voucher and keeps paying the consumer in whatever its gas price names, VSC
+packets and the vouchers themselves always arrive, and the pinned client stays
+fresh between packets. Every other transaction pays after the pin, an update
+that does not move the pinned client forward, an update of another client, a
+client creation or a counterparty registration included.
 `testNodeFeeFloor` in the e2e suite runs this exact sequence.
 
 Watch the consumer's liveness (last ack, removal ETA, degraded flag) as

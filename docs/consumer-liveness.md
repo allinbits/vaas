@@ -138,10 +138,12 @@ instead of running on its genesis validator set unrestricted forever; the relaye
 would deliver the first VSC is `/ibc.core.*` and passes the gate throughout.
 
 The fee gates never stand in that path either. The relayer's work on the pinned provider
-client (deliveries, acknowledgements and timeouts, with the client updates that carry them)
-pays neither the photon policy nor the node fee floor, so the relayer needs no voucher, on a
-photon-fees consumer or any other, and a consumer whose vouchers are all gone still receives
-its VSC packets and the photon transfers that bring vouchers back.
+client (deliveries, acknowledgements and timeouts, with the client updates that carry them,
+and updates of that client on their own that move it to a newer height) pays neither the
+photon policy nor the node fee floor, so the relayer needs no voucher, on a photon-fees
+consumer or any other, a consumer whose vouchers are all gone still receives its VSC packets
+and the photon transfers that bring vouchers back, and the relayer keeps the client fresh
+between packets for free.
 
 ## 5. Parameters and bounds
 
