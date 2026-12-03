@@ -266,7 +266,7 @@ anteDecorators := []sdk.AnteDecorator{
     // ...
     consumerante.NewPhotonFeeDecorator(options.ConsumerKeeper),
     ante.NewDeductFeeDecorator(options.AccountKeeper, options.BankKeeper, options.FeegrantKeeper,
-        consumerante.NewBootstrapExemptTxFeeChecker(app.ConsumerKeeper)),
+        consumerante.NewFeeExemptTxFeeChecker(app.ConsumerKeeper)),
     // ...
 }
 ```
@@ -285,10 +285,8 @@ can satisfy it with the consumer keeper or its own adapter. It has three modes
   `MsgTransfer` is blocked in this mode, and so is the one `/ibc.core.`
   message a user originates, an ICS-20 v2 transfer riding
   `/ibc.core.channel.v2.MsgSendPacket`: restricted mode is for recovery, and
-  value stays in. One bank message passes: a `MsgSend` made only of the photon
-  voucher, the path by which a relayer that ran out of vouchers is refilled
-  by any account holding some. `MsgExec` is not unwrapped, so authz-wrapped
-  IBC messages are rejected too.
+  value stays in. `MsgExec` is not unwrapped, so authz-wrapped IBC messages
+  are rejected too.
 - **Otherwise** the transaction passes through untouched.
 
 **Omitting it is silent, and it deletes two whole mechanisms.** `IsVSCStale` and
@@ -308,23 +306,27 @@ photon-only fee policy while the `photon_fees_enabled` consumer param is on and
 is a no-op otherwise, so it is wired unconditionally; it sits immediately
 before fee deduction so the denom it vets is the one deducted
 ([photon_fee_ante.go](../x/vaas/consumer/ante/photon_fee_ante.go)).
-`NewBootstrapExemptTxFeeChecker(consumerKeeper)` builds the `TxFeeChecker`
+`NewFeeExemptTxFeeChecker(consumerKeeper)` builds the `TxFeeChecker`
 handed to `NewDeductFeeDecorator`: atomone-sdk's minimum-gas-prices floor at
-CheckTx, waived for bootstrap traffic (IBC core minus the raw ICS-20 v2 send,
-governance, the pin) only while no routable provider client is pinned
-([fee_checker.go](../x/vaas/consumer/ante/fee_checker.go)), the same split the
-photon policy makes. A pin set through `MsgSetProviderClient` is routable
-from the start. After the pin everything pays, the relayer included: it is
-funded with vouchers before the pin and runs with a gas price in the voucher
-denom after it ([consumer-launch-runbook.md](consumer-launch-runbook.md)
-section 4). One state reopens the exemption for both: `photon_fees_enabled` on
-and a bank supply of zero for the voucher denom, where no transaction could
-pay and the relayer delivery that would bring the first voucher would be
-refused too. It closes as soon as one voucher exists; vouchers paid as fees
-stay in the fee collector (the reference consumer wires no `x/distribution`)
-and keep it closed. With atomone-sdk's default checker in its place, a floor
-set before the pin would turn the bootstrap traffic away at that node's
-mempool.
+CheckTx, waived for exactly the transactions the photon policy lets through
+unpriced ([fee_checker.go](../x/vaas/consumer/ante/fee_checker.go)):
+
+- while no routable provider client is pinned, bootstrap traffic: IBC core
+  minus the raw ICS-20 v2 send, governance, and the pin. A pin set through
+  `MsgSetProviderClient` is routable from the start;
+- once one is, the relayer's work on the pinned client: a transaction made
+  only of IBC v2 deliveries to it, acknowledgements and timeouts of packets
+  sent over it, and updates of it, with at least one that is not an update.
+  The relayer never needs the fee token, so packets, the photon transfers that
+  bring the voucher included, always arrive.
+
+Everything else pays after the pin: creating a client, updating any client on
+its own, registering a counterparty, governance. A delivery is no free lever
+on the chain's state: it carries a proof of a packet the provider committed,
+and ibc-go's `RedundantRelayDecorator`, which the reference app wires last,
+refuses a transaction that only repeats deliveries already made. With
+atomone-sdk's default checker in its place, a floor turns the bootstrap
+traffic and, after the pin, the relayer away at that node's mempool.
 
 ## 7. The provider's consensus-key rotation refusal
 
@@ -521,7 +523,7 @@ without.
 | `x/evidence` on the provider | silent | provider-native double-signs unpunished |
 | `consumerante.NewMsgFilterDecorator` | silent | safe mode and debt gating cease to exist |
 | `consumerante.NewPhotonFeeDecorator` | silent | the photon-only fee policy ceases to exist; any denom pays |
-| `consumerante.NewBootstrapExemptTxFeeChecker` in `NewDeductFeeDecorator` | silent, per node | a floor set before the pin turns the bootstrap traffic away at that node's mempool |
+| `consumerante.NewFeeExemptTxFeeChecker` in `NewDeductFeeDecorator` | silent, per node | a floor turns the bootstrap traffic and the relayer's deliveries away at that node's mempool |
 | `x/staking` from atomone-sdk, which asks `BeforeConsensusPubKeyRotation` | silent | a colliding rotation succeeds; the validator is dropped from that consumer's set |
 | `no_valupdates_staking` / `no_valupdates_genutil` on the provider | **fatal at genesis** | "validator InitGenesis updates already set by a previous module" |
 | Provider module after staking in `SetOrderEndBlockers` | silent | provider valset and every VSC packet lag one block |
