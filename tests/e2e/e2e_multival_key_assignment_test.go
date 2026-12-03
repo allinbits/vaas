@@ -75,7 +75,9 @@ func (s *MultiValidatorIntegrationTestSuite) testKeyAssignmentWithNodeRestart() 
 		s.Require().NoError(err, "failed to read the consumer height after the switch")
 		deadline := time.Now().Add(120 * time.Second)
 		for time.Now().Before(deadline) {
-			s.Require().Zerof(s.pendingSlashesOf(consumerID, val3.consAddr),
+			n, err := s.pendingSlashesOf(consumerID, val3.consAddr)
+			s.Require().NoError(err)
+			s.Require().Zerof(n,
 				"a downtime accusation names val3 (%s) after its key assignment", val3.consAddr)
 			time.Sleep(5 * time.Second)
 		}

@@ -269,7 +269,11 @@ func (s *LifecycleIntegrationTestSuite) testWithheldFeeRecordAcrossEpoch() {
 		}, time.Until(firstMaturity)+2*time.Minute, 2*time.Second,
 			"the silent validator's stake was never reduced by the matured downtime slash")
 		s.Require().Eventuallyf(func() bool {
-			for _, p := range s.pendingDowntimeSlashesFor(consumerID, s.val2.consAddr) {
+			entries, err := s.pendingDowntimeSlashesFor(consumerID, s.val2.consAddr)
+			if err != nil {
+				return false
+			}
+			for _, p := range entries {
 				if p.WindowStartHeight == first.WindowStartHeight {
 					return false
 				}
@@ -280,9 +284,9 @@ func (s *LifecycleIntegrationTestSuite) testWithheldFeeRecordAcrossEpoch() {
 		// The validator is still silent, so later windows are pending at the
 		// execution and the record outlives it, still growing by one share
 		// per boundary; nothing is ever paid out of it.
-		s.Require().NotEmpty(s.pendingDowntimeSlashesFor(consumerID, s.val2.consAddr),
+		s.Require().NotEmpty(s.mustPendingDowntimeSlashesFor(consumerID, s.val2.consAddr),
 			"later windows must be pending for the still-silent validator")
-		record, ok := s.withheldFeeRecordFor(consumerID, s.val2.consAddr)
+		record, ok := s.mustWithheldFeeRecordFor(consumerID, s.val2.consAddr)
 		s.Require().True(ok, "the record must outlive an execution that leaves accusations pending")
 		s.requireWithheldRecordMatches(record, share, firstWriteHeight)
 		s.Require().Equal(s.val2.feeBaseline, s.providerQueryBalance(s.val2.accAddr, feeDenom),
@@ -365,7 +369,7 @@ func (s *LifecycleIntegrationTestSuite) testWithheldFeeRecordLapsesWhileLaunched
 		s.Require().Equal(1, s.countBondedProviderValidators(), "val must be the bonded set again")
 		s.T().Logf("left the bonded set at height %d", leaveHeight)
 
-		record, ok := s.withheldFeeRecordFor(consumerID, s.val2.consAddr)
+		record, ok := s.mustWithheldFeeRecordFor(consumerID, s.val2.consAddr)
 		s.Require().True(ok, "the record must stand when the validator leaves")
 		expiresAt := record.ExpiresAt
 		s.Require().Truef(expiresAt.Add(-lifecycleDowntimeChallengeWindow).Equal(s.providerBlockTime(lastBoundary)),
@@ -376,7 +380,7 @@ func (s *LifecycleIntegrationTestSuite) testWithheldFeeRecordLapsesWhileLaunched
 		nextBoundary := lastBoundary + lifecycleBlocksPerEpoch
 		s.T().Logf("waiting for the boundary at height %d: it must neither pay the validator nor refresh the record...", nextBoundary)
 		s.waitForProviderHeight(nextBoundary + 1)
-		at, ok := s.withheldFeeRecordForAt(consumerID, s.val2.consAddr, nextBoundary)
+		at, ok := s.mustWithheldFeeRecordForAt(consumerID, s.val2.consAddr, nextBoundary)
 		s.Require().True(ok, "the record must still stand at the boundary after the validator left")
 		s.Require().Truef(at.ExpiresAt.Equal(expiresAt) && at.Amount == record.Amount,
 			"a boundary after the validator left must leave the record as it was (was %+v, now %+v)", record, at)
@@ -391,12 +395,12 @@ func (s *LifecycleIntegrationTestSuite) testWithheldFeeRecordLapsesWhileLaunched
 
 		s.T().Logf("waiting for the record to lapse at %s...", expiresAt)
 		s.Require().Eventuallyf(func() bool {
-			_, ok := s.withheldFeeRecordFor(consumerID, s.val2.consAddr)
-			return !ok
+			_, ok, err := s.withheldFeeRecordFor(consumerID, s.val2.consAddr)
+			return err == nil && !ok
 		}, time.Until(expiresAt)+2*time.Minute, 2*time.Second, "the record never lapsed")
 		latest, _ := s.providerLatestBlock()
 		lapseHeight := s.firstProviderHeightWhere(leaveHeight, latest, func(height int64) bool {
-			_, ok := s.withheldFeeRecordForAt(consumerID, s.val2.consAddr, height)
+			_, ok := s.mustWithheldFeeRecordForAt(consumerID, s.val2.consAddr, height)
 			return !ok
 		})
 		lapsedAt := s.providerBlockTime(lapseHeight)
@@ -404,7 +408,7 @@ func (s *LifecycleIntegrationTestSuite) testWithheldFeeRecordLapsesWhileLaunched
 		s.Require().Truef(s.providerBlockTime(lapseHeight-1).Before(expiresAt),
 			"the record must lapse in the first block at or past its expiry %s, but the block before height %d was already past it",
 			expiresAt, lapseHeight)
-		pendingAtLapse := s.pendingDowntimeSlashesForAt(consumerID, s.val2.consAddr, lapseHeight)
+		pendingAtLapse := s.mustPendingDowntimeSlashesForAt(consumerID, s.val2.consAddr, lapseHeight)
 		s.Require().NotEmpty(pendingAtLapse,
 			"accusations accepted after the last withholding boundary must still be pending at the lapse: the sweep, not an execution, removes the record")
 		for _, p := range pendingAtLapse {
@@ -429,11 +433,12 @@ func (s *LifecycleIntegrationTestSuite) testWithheldFeeRecordLapsesWhileLaunched
 		unbondingAtLapse := s.mustUnbondingBalanceAt(s.val2.accAddr, s.val2.valoper, lapseHeight)
 		s.T().Logf("waiting for the last of them to mature (%s) and execute against the departing stake...", lastMaturity)
 		s.Require().Eventuallyf(func() bool {
-			return len(s.pendingDowntimeSlashesFor(consumerID, s.val2.consAddr)) == 0
+			entries, err := s.pendingDowntimeSlashesFor(consumerID, s.val2.consAddr)
+			return err == nil && len(entries) == 0
 		}, time.Until(lastMaturity)+2*time.Minute, 2*time.Second, "the accusations pending at the lapse never resolved")
 		s.Require().Lessf(s.mustUnbondingBalance(s.val2.accAddr, s.val2.valoper), unbondingAtLapse,
 			"the accusations pending at the lapse must execute against the unbonding entry (%d at the lapse)", unbondingAtLapse)
-		_, ok = s.withheldFeeRecordFor(consumerID, s.val2.consAddr)
+		_, ok = s.mustWithheldFeeRecordFor(consumerID, s.val2.consAddr)
 		s.Require().False(ok, "an execution with nothing left pending finds no record to delete, and writes none")
 		s.Require().Equal(s.val2.feeBaseline, s.providerQueryBalance(s.val2.accAddr, feeDenom),
 			"the validator is paid nothing, from the first withholding to the end")
@@ -474,7 +479,7 @@ func (s *LifecycleIntegrationTestSuite) testMaxPauseAutoStop() {
 		s.T().Logf("paused at height %d (%s); the auto-stop is due at %s", pauseHeight, pausedAt, autoStopAt)
 
 		s.requireSweepRefused(consumerID, s.ownerAddr, "locked while consumer")
-		frozen, ok := s.withheldFeeRecordFor(consumerID, s.val3.consAddr)
+		frozen, ok := s.mustWithheldFeeRecordFor(consumerID, s.val3.consAddr)
 		s.Require().True(ok, "a refusal pause freezes the withheld record rather than discarding it")
 		// No distribution runs while paused, so these balances are fixed
 		// for the pause and the stop may not move them either.
@@ -514,7 +519,7 @@ func (s *LifecycleIntegrationTestSuite) testMaxPauseAutoStop() {
 		s.T().Logf("auto-stopped at height %d (%s)", stopHeight, stoppedAt)
 
 		// The last paused block holds the record exactly as the pause froze it.
-		still, ok := s.withheldFeeRecordForAt(consumerID, s.val3.consAddr, stopHeight-1)
+		still, ok := s.mustWithheldFeeRecordForAt(consumerID, s.val3.consAddr, stopHeight-1)
 		s.Require().True(ok, "the frozen record must survive the whole pause")
 		s.Require().Truef(still.ExpiresAt.Equal(frozen.ExpiresAt) && still.Amount == frozen.Amount,
 			"the pause must freeze the record (was %+v, at the last paused block %+v)", frozen, still)
@@ -532,11 +537,12 @@ func (s *LifecycleIntegrationTestSuite) testMaxPauseAutoStop() {
 
 		s.T().Log("verifying the stop cancelled the accusations and let the frozen record lapse unpaid...")
 		s.Require().Eventuallyf(func() bool {
-			return len(s.queryPendingDowntimeSlashes(consumerID)) == 0
+			slashes, err := s.queryPendingDowntimeSlashes(consumerID)
+			return err == nil && len(slashes) == 0
 		}, 30*time.Second, 2*time.Second, "the stop did not cancel the pending downtime slashes")
 		s.Require().Eventuallyf(func() bool {
-			_, ok := s.withheldFeeRecordFor(consumerID, s.val3.consAddr)
-			return !ok
+			_, ok, err := s.withheldFeeRecordFor(consumerID, s.val3.consAddr)
+			return err == nil && !ok
 		}, 30*time.Second, 2*time.Second, "the lapsed withheld record was not swept after the stop")
 		s.Require().Equal(val3FeePaused, s.providerQueryBalance(s.val3.accAddr, feeDenom),
 			"a lapsed record pays nothing")
@@ -852,8 +858,8 @@ func (s *LifecycleIntegrationTestSuite) waitForFirstAccusation(v silentValidator
 	s.T().Log("waiting for the provider to accept a downtime accusation against the silent validator...")
 	var first pendingDowntimeSlashJSON
 	s.Require().Eventuallyf(func() bool {
-		entries := s.pendingDowntimeSlashesFor(lifecycleConsumerID, v.consAddr)
-		if len(entries) == 0 {
+		entries, err := s.pendingDowntimeSlashesFor(lifecycleConsumerID, v.consAddr)
+		if err != nil || len(entries) == 0 {
 			return false
 		}
 		first = entries[0]
@@ -870,13 +876,13 @@ func (s *LifecycleIntegrationTestSuite) waitForFirstWithheldRecord(v *silentVali
 	s.T().Log("waiting for the epoch boundary to withhold the silent validator's share...")
 	var record withheldFeeRecordJSON
 	s.Require().Eventuallyf(func() bool {
-		r, ok := s.withheldFeeRecordFor(lifecycleConsumerID, v.consAddr)
+		r, ok, err := s.withheldFeeRecordFor(lifecycleConsumerID, v.consAddr)
 		record = r
-		return ok
+		return err == nil && ok
 	}, 3*time.Minute, 2*time.Second, "no withheld fee record was written for the silent validator")
 	latest, _ := s.providerLatestBlock()
 	firstWriteHeight := s.firstProviderHeightWhere(heightBefore, latest, func(height int64) bool {
-		_, ok := s.withheldFeeRecordForAt(lifecycleConsumerID, v.consAddr, height)
+		_, ok := s.mustWithheldFeeRecordForAt(lifecycleConsumerID, v.consAddr, height)
 		return ok
 	})
 	s.Require().Zerof(firstWriteHeight%lifecycleBlocksPerEpoch,
@@ -1187,14 +1193,27 @@ func (s *baseTestSuite) queryPendingEquivocationsAt(consumerID string, height in
 // pendingDowntimeSlashesFor returns the consumer's pending downtime slashes
 // naming the validator with the given bech32 consensus address, earliest
 // maturity first; an entry whose maturity does not parse is left out.
-func (s *baseTestSuite) pendingDowntimeSlashesFor(consumerID, consAddr string) []pendingDowntimeSlashJSON { //nolint:unparam // the suites drive one consumer; the helper stays generic
-	return pendingDowntimeSlashesOf(s.queryPendingDowntimeSlashes(consumerID), consAddr)
+func (s *baseTestSuite) pendingDowntimeSlashesFor(consumerID, consAddr string) ([]pendingDowntimeSlashJSON, error) {
+	all, err := s.queryPendingDowntimeSlashes(consumerID)
+	if err != nil {
+		return nil, err
+	}
+	return pendingDowntimeSlashesOf(all, consAddr), nil
 }
 
-// pendingDowntimeSlashesForAt is pendingDowntimeSlashesFor as of a past
-// provider height.
-func (s *baseTestSuite) pendingDowntimeSlashesForAt(consumerID, consAddr string, height int64) []pendingDowntimeSlashJSON {
-	return pendingDowntimeSlashesOf(s.queryPendingDowntimeSlashesAt(consumerID, height), consAddr)
+// mustPendingDowntimeSlashesFor is pendingDowntimeSlashesFor for assertions.
+func (s *baseTestSuite) mustPendingDowntimeSlashesFor(consumerID, consAddr string) []pendingDowntimeSlashJSON {
+	entries, err := s.pendingDowntimeSlashesFor(consumerID, consAddr)
+	s.Require().NoError(err)
+	return entries
+}
+
+// mustPendingDowntimeSlashesForAt is mustPendingDowntimeSlashesFor as of a
+// past provider height.
+func (s *baseTestSuite) mustPendingDowntimeSlashesForAt(consumerID, consAddr string, height int64) []pendingDowntimeSlashJSON {
+	all, err := s.queryPendingDowntimeSlashesAt(consumerID, height)
+	s.Require().NoError(err)
+	return pendingDowntimeSlashesOf(all, consAddr)
 }
 
 // pendingDowntimeSlashesOf picks the entries naming the validator with the
@@ -1234,14 +1253,28 @@ func (b byMaturity) Swap(i, j int) {
 
 // withheldFeeRecordFor returns the consumer's withheld fee record for the
 // validator with the given bech32 consensus address, if there is one.
-func (s *baseTestSuite) withheldFeeRecordFor(consumerID, consAddr string) (withheldFeeRecordJSON, bool) { //nolint:unparam // the suites drive one consumer; the helper stays generic
-	return withheldFeeRecordOf(s.queryWithheldFeeRecords(consumerID), consAddr)
+func (s *baseTestSuite) withheldFeeRecordFor(consumerID, consAddr string) (withheldFeeRecordJSON, bool, error) {
+	records, err := s.queryWithheldFeeRecords(consumerID)
+	if err != nil {
+		return withheldFeeRecordJSON{}, false, err
+	}
+	record, ok := withheldFeeRecordOf(records, consAddr)
+	return record, ok, nil
 }
 
-// withheldFeeRecordForAt is withheldFeeRecordFor as of a past provider
-// height.
-func (s *baseTestSuite) withheldFeeRecordForAt(consumerID, consAddr string, height int64) (withheldFeeRecordJSON, bool) { //nolint:unparam // the suites drive one consumer; the helper stays generic
-	return withheldFeeRecordOf(s.queryWithheldFeeRecordsAt(consumerID, height), consAddr)
+// mustWithheldFeeRecordFor is withheldFeeRecordFor for assertions.
+func (s *baseTestSuite) mustWithheldFeeRecordFor(consumerID, consAddr string) (withheldFeeRecordJSON, bool) { //nolint:unparam // the suites drive one consumer; the helper stays generic
+	record, ok, err := s.withheldFeeRecordFor(consumerID, consAddr)
+	s.Require().NoError(err)
+	return record, ok
+}
+
+// mustWithheldFeeRecordForAt is mustWithheldFeeRecordFor as of a past
+// provider height.
+func (s *baseTestSuite) mustWithheldFeeRecordForAt(consumerID, consAddr string, height int64) (withheldFeeRecordJSON, bool) { //nolint:unparam // the suites drive one consumer; the helper stays generic
+	records, err := s.queryWithheldFeeRecordsAt(consumerID, height)
+	s.Require().NoError(err)
+	return withheldFeeRecordOf(records, consAddr)
 }
 
 // withheldFeeRecordOf picks the record naming the validator with the given

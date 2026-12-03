@@ -541,7 +541,11 @@ func (s *IntegrationTestSuite) testDowntimeDeferralBehindRejectedRemoval() {
 		var target pendingDowntimeSlashJSON
 		var targetMaturity time.Time
 		s.Require().Eventuallyf(func() bool {
-			for _, p := range s.queryPendingDowntimeSlashes(consumerID) {
+			slashes, err := s.queryPendingDowntimeSlashes(consumerID)
+			if err != nil {
+				return false
+			}
+			for _, p := range slashes {
 				maturity, err := time.Parse(time.RFC3339Nano, p.MaturesAt)
 				if err != nil {
 					continue
@@ -572,7 +576,11 @@ func (s *IntegrationTestSuite) testDowntimeDeferralBehindRejectedRemoval() {
 		// The matured entry must have been deferred, not executed: same window
 		// end, extended flag set, maturity pushed past the voting end.
 		s.Require().Eventuallyf(func() bool {
-			for _, p := range s.queryPendingDowntimeSlashes(consumerID) {
+			slashes, err := s.queryPendingDowntimeSlashes(consumerID)
+			if err != nil {
+				return false
+			}
+			for _, p := range slashes {
 				if p.WindowStartHeight == target.WindowStartHeight && p.MaturesAtExtended {
 					return true
 				}
@@ -584,7 +592,11 @@ func (s *IntegrationTestSuite) testDowntimeDeferralBehindRejectedRemoval() {
 		// After the rejection and the deferral margin, it executes.
 		s.T().Log("waiting for the deferred slash to execute after the rejected vote...")
 		s.Require().Eventuallyf(func() bool {
-			for _, p := range s.queryPendingDowntimeSlashes(consumerID) {
+			slashes, err := s.queryPendingDowntimeSlashes(consumerID)
+			if err != nil {
+				return false
+			}
+			for _, p := range slashes {
 				if p.WindowStartHeight == target.WindowStartHeight {
 					return false
 				}
