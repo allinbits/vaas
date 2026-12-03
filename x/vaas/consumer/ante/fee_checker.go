@@ -141,8 +141,9 @@ func isBootstrapInfrastructureTx(msgs []sdk.Msg) bool {
 //
 //   - at least one is not an update: the updates carry the deliveries; or
 //   - all are updates, each with a header above the client's latest height
-//     (latestHeight, read only for such a transaction): they keep the client
-//     fresh between packets, through a pause included, as the relayer must.
+//     (latestHeight, read only for such a transaction) and above the header
+//     of the update before it: they keep the client fresh between packets,
+//     through a pause included, as the relayer must.
 //
 // An update that moves the client forward stores one consensus state at a
 // provider height the client has not reached, so the exempt updates add at
@@ -188,25 +189,31 @@ func isPinnedClientRelayTx(msgs []sdk.Msg, pinnedClientID string, latestHeight f
 	if len(updates) == 0 {
 		return false
 	}
+	// Each update must clear the height the one before it reached, not only
+	// the stored one: updates to h+5 then h+2 would otherwise backfill h+2.
 	latest := latestHeight()
 	for _, update := range updates {
-		if !advancesClient(update, latest) {
+		height, ok := headerHeight(update)
+		if !ok || !height.GT(latest) {
 			return false
 		}
+		latest = height
 	}
 	return true
 }
 
-// advancesClient reports whether the update carries a header above the
-// client's latest height. A misbehaviour, or a message that does not unpack,
-// advances nothing.
-func advancesClient(update *clienttypes.MsgUpdateClient, latest ibcexported.Height) bool {
+// headerHeight returns the height of the header the update carries. A
+// misbehaviour, or a message that does not unpack, carries none.
+func headerHeight(update *clienttypes.MsgUpdateClient) (ibcexported.Height, bool) {
 	clientMsg, err := clienttypes.UnpackClientMessage(update.ClientMessage)
 	if err != nil {
-		return false
+		return nil, false
 	}
 	header, ok := clientMsg.(interface{ GetHeight() ibcexported.Height })
-	return ok && header.GetHeight().GT(latest)
+	if !ok {
+		return nil, false
+	}
+	return header.GetHeight(), true
 }
 
 // txPriority is atomone-sdk's default naive priority (getTxPriority): the

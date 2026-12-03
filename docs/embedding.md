@@ -318,7 +318,7 @@ unpriced ([fee_checker.go](../x/vaas/consumer/ante/fee_checker.go)):
   only of IBC v2 deliveries to it, acknowledgements and timeouts of packets
   sent over it, and updates of it, with at least one that is not an update;
   or a transaction made only of updates of it, each carrying a header above
-  its latest height. The relayer never needs the fee token, so packets, the
+  its latest height and above the update before it. The relayer never needs the fee token, so packets, the
   photon transfers that bring the voucher included, always arrive, and the
   client stays fresh between them, through a pause included.
 
