@@ -328,9 +328,9 @@ func (s *baseTestSuite) startChainNodeWith(chainID, homePath, hostHome string, i
 		Env:        run.env,
 	}
 	// Every consumer node encodes its addresses under the consumer's prefix
-	// (see consumerBech32Prefix).
+	// (see consumerBech32Prefix), next to whatever the run reads.
 	if homePath == consumerHomePath {
-		opts.Env = []string{"VAAS_BECH32_PREFIX=" + consumerBech32Prefix}
+		opts.Env = append(append([]string{}, run.env...), "VAAS_BECH32_PREFIX="+consumerBech32Prefix)
 	}
 	if index == 0 {
 		opts.PortBindings = map[docker.Port][]docker.PortBinding{
