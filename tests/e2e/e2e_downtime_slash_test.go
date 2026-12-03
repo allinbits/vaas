@@ -118,10 +118,17 @@ func (s *IntegrationTestSuite) testDowntimeSlash() {
 		// relayed, accepted, and still be sitting out its challenge window --
 		// pending and visible -- while this watch runs.
 		s.T().Log("verifying no pending downtime slash is ever queued while the challenge window matures...")
+		var queryErr error
 		s.Require().Neverf(func() bool {
-			return len(s.queryPendingDowntimeSlashes(consumerID)) > 0
+			slashes, err := s.queryPendingDowntimeSlashes(consumerID)
+			if err != nil {
+				queryErr = err
+				return false
+			}
+			return len(slashes) > 0
 		}, downtimeChallengeWindow+downtimeEvidenceRelaySlack, 3*time.Second,
 			"a pending downtime slash was queued for consumer %s during whole-chain downtime", consumerID)
+		s.Require().NoError(queryErr, "the pending downtime slashes could not be read throughout the watch")
 
 		s.T().Log("verifying validator tokens are unchanged now that the challenge window has matured...")
 		tokensAfter, err := s.getProviderValidatorTokensByAddr(valoperAddr)
@@ -175,7 +182,8 @@ func (s *IntegrationTestSuite) testDowntimeSlashQueueThenExecute() {
 
 		s.T().Log("waiting for the provider to queue a pending downtime slash for the silent validator...")
 		s.Require().Eventuallyf(func() bool {
-			return len(s.queryPendingDowntimeSlashes(consumerID)) > 0
+			slashes, err := s.queryPendingDowntimeSlashes(consumerID)
+			return err == nil && len(slashes) > 0
 		}, 6*time.Minute, 5*time.Second,
 			"provider never queued a pending downtime slash for consumer %s", consumerID)
 
@@ -203,7 +211,8 @@ func (s *IntegrationTestSuite) testDowntimeSlashQueueThenExecute() {
 		s.T().Log("checking whether val2's fee share was withheld for the epoch with pending downtime evidence...")
 		withheld := false
 		for i := 0; i < 10 && !withheld; i++ {
-			withheld = len(s.queryWithheldFeeRecords(consumerID)) > 0
+			records, err := s.queryWithheldFeeRecords(consumerID)
+			withheld = err == nil && len(records) > 0
 			if !withheld {
 				time.Sleep(3 * time.Second)
 			}
@@ -223,7 +232,8 @@ func (s *IntegrationTestSuite) testDowntimeSlashQueueThenExecute() {
 
 		s.T().Log("verifying the pending downtime slash entry is cleared after execution...")
 		s.Require().Eventuallyf(func() bool {
-			return len(s.queryPendingDowntimeSlashes(consumerID)) == 0
+			slashes, err := s.queryPendingDowntimeSlashes(consumerID)
+			return err == nil && len(slashes) == 0
 		}, 60*time.Second, 3*time.Second,
 			"pending downtime slash entry for consumer %s was not cleared after execution", consumerID)
 	})
@@ -242,7 +252,7 @@ func (s *IntegrationTestSuite) testDowntimeSlashQueueThenExecute() {
 // tumbling window closes, without needing a second physical consumer node.
 // Returns the new validator's account and operator (valoper) bech32
 // addresses.
-func (s *baseTestSuite) createSilentValidator(key, selfBondAmount string) (accAddr, valoperAddr string) { //nolint:unparam // the account address pairs with the operator address for scenarios that fund or query the validator; the downtime scenarios only need the operator
+func (s *baseTestSuite) createSilentValidator(key, selfBondAmount string) (accAddr, valoperAddr string) {
 	containerID := s.providerValRes[0].Container.ID
 
 	s.dockerExecMust(containerID, []string{
@@ -358,53 +368,93 @@ func (p pendingDowntimeSlashJSON) coversWindowEnd(windowEnd int64) bool {
 }
 
 // queryPendingDowntimeSlashes returns the pending downtime slashes queued for
-// a consumer, awaiting the challenge window before execution. Returns nil on
-// any query/decode error so callers can poll it directly inside Eventually.
-func (s *baseTestSuite) queryPendingDowntimeSlashes(consumerID string) []pendingDowntimeSlashJSON {
-	stdout, _, err := s.dockerExec(s.providerValRes[0].Container.ID, []string{
+// a consumer, awaiting the challenge window before execution. A failing query
+// is an error, never an empty queue.
+func (s *baseTestSuite) queryPendingDowntimeSlashes(consumerID string) ([]pendingDowntimeSlashJSON, error) {
+	return s.queryPendingDowntimeSlashesWith(consumerID)
+}
+
+// queryPendingDowntimeSlashesAt is queryPendingDowntimeSlashes as of a past
+// provider height.
+func (s *baseTestSuite) queryPendingDowntimeSlashesAt(consumerID string, height int64) ([]pendingDowntimeSlashJSON, error) {
+	return s.queryPendingDowntimeSlashesWith(consumerID, "--height", strconv.FormatInt(height, 10))
+}
+
+// queryPendingDowntimeSlashesWith is queryPendingDowntimeSlashes with extra
+// query flags.
+func (s *baseTestSuite) queryPendingDowntimeSlashesWith(consumerID string, flags ...string) ([]pendingDowntimeSlashJSON, error) {
+	args := append([]string{
 		providerBinary, "query", "vaasprovider", "pending-downtime-slashes", consumerID,
 		"--home", providerHomePath,
 		"--output", "json",
-	})
+	}, flags...)
+	stdout, stderr, err := s.dockerExec(s.providerValRes[0].Container.ID, args)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("query pending-downtime-slashes: %w (stderr=%s)", err, stderr.String())
+	}
+	if stdout.Len() == 0 {
+		return nil, fmt.Errorf("query pending-downtime-slashes: empty output (stderr=%s)", stderr.String())
 	}
 	var res struct {
 		Slashes []pendingDowntimeSlashJSON `json:"slashes"`
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &res); err != nil {
-		return nil
+		return nil, fmt.Errorf("decode pending-downtime-slashes: %w (raw=%s)", err, stdout.String())
 	}
-	return res.Slashes
+	return res.Slashes, nil
 }
 
-// withheldFeeRecordJSON mirrors the fields this test needs from the
-// `withheld-fee-records` CLI query's JSON output.
+// withheldFeeRecordJSON mirrors the fields the suites need from the
+// `withheld-fee-records` CLI query's JSON output: the accused validator, the
+// escrowed share and when the claim on it lapses.
 type withheldFeeRecordJSON struct {
-	ConsumerId       string `json:"consumer_id"`
-	ProviderConsAddr string `json:"provider_cons_addr"`
+	ConsumerId       string    `json:"consumer_id"`
+	ProviderConsAddr string    `json:"provider_cons_addr"`
+	Amount           coinJSON  `json:"amount"`
+	ExpiresAt        time.Time `json:"expires_at"`
+}
+
+// coinJSON is a Coin as the proto JSON marshaler prints it.
+type coinJSON struct {
+	Denom  string `json:"denom"`
+	Amount string `json:"amount"`
 }
 
 // queryWithheldFeeRecords returns the fee shares currently withheld from
-// validators for a consumer following a downtime-driven fee exclusion.
-// Returns nil on any query/decode error so callers can poll it directly
-// inside Eventually.
-func (s *IntegrationTestSuite) queryWithheldFeeRecords(consumerID string) []withheldFeeRecordJSON {
-	stdout, _, err := s.dockerExec(s.providerValRes[0].Container.ID, []string{
+// validators for a consumer following a downtime-driven fee exclusion. A
+// failing query is an error, never an empty list.
+func (s *baseTestSuite) queryWithheldFeeRecords(consumerID string) ([]withheldFeeRecordJSON, error) {
+	return s.queryWithheldFeeRecordsWith(consumerID)
+}
+
+// queryWithheldFeeRecordsAt is queryWithheldFeeRecords as of a past provider
+// height.
+func (s *baseTestSuite) queryWithheldFeeRecordsAt(consumerID string, height int64) ([]withheldFeeRecordJSON, error) {
+	return s.queryWithheldFeeRecordsWith(consumerID, "--height", strconv.FormatInt(height, 10))
+}
+
+// queryWithheldFeeRecordsWith is queryWithheldFeeRecords with extra query
+// flags.
+func (s *baseTestSuite) queryWithheldFeeRecordsWith(consumerID string, flags ...string) ([]withheldFeeRecordJSON, error) {
+	args := append([]string{
 		providerBinary, "query", "vaasprovider", "withheld-fee-records", consumerID,
 		"--home", providerHomePath,
 		"--output", "json",
-	})
+	}, flags...)
+	stdout, stderr, err := s.dockerExec(s.providerValRes[0].Container.ID, args)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("query withheld-fee-records: %w (stderr=%s)", err, stderr.String())
+	}
+	if stdout.Len() == 0 {
+		return nil, fmt.Errorf("query withheld-fee-records: empty output (stderr=%s)", stderr.String())
 	}
 	var res struct {
 		Records []withheldFeeRecordJSON `json:"records"`
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &res); err != nil {
-		return nil
+		return nil, fmt.Errorf("decode withheld-fee-records: %w (raw=%s)", err, stdout.String())
 	}
-	return res.Records
+	return res.Records, nil
 }
 
 func (s *baseTestSuite) patchConsumerSlashingParams() {
