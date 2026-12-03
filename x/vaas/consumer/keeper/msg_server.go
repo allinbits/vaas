@@ -207,19 +207,24 @@ func (k msgServer) OwnerExec(goCtx context.Context, msg *types.MsgOwnerExec) (*t
 	}
 
 	for i, inner := range msgs {
-		if _, recovery := inner.(*clienttypes.MsgRecoverClient); recovery {
+		typeURL := sdk.MsgTypeURL(inner)
+		switch inner.(type) {
+		case *types.MsgOwnerExec:
+			return nil, errorsmod.Wrapf(types.ErrInvalidOwnerExec, "message %d nests another owner exec", i)
+		case *clienttypes.MsgRecoverClient:
 			return nil, errorsmod.Wrapf(types.ErrInvalidOwnerExec,
 				"message %d (%s): the owner cannot recover a client, which could substitute a client of another chain; a dead provider client takes a coordinated hard fork",
-				i, sdk.MsgTypeURL(inner))
+				i, typeURL)
+		}
+		if carriesMessages(inner) {
+			return nil, errorsmod.Wrapf(types.ErrInvalidOwnerExec,
+				"message %d (%s) carries messages of its own; an owner exec executes its messages directly", i, typeURL)
 		}
 	}
 
 	authority := types.OwnerExecAuthority()
 	for i, inner := range msgs {
 		typeURL := sdk.MsgTypeURL(inner)
-		if _, nested := inner.(*types.MsgOwnerExec); nested {
-			return nil, errorsmod.Wrapf(types.ErrInvalidOwnerExec, "message %d nests another owner exec", i)
-		}
 		signers, _, err := k.cdc.GetMsgV1Signers(inner)
 		if err != nil {
 			return nil, errorsmod.Wrapf(types.ErrInvalidOwnerExec, "message %d (%s): reading its signers: %s", i, typeURL, err)
@@ -258,6 +263,21 @@ func (k msgServer) OwnerExec(goCtx context.Context, msg *types.MsgOwnerExec) (*t
 		sdk.NewAttribute(vaastypes.AttributeNumMessages, fmt.Sprintf("%d", len(msgs))),
 	))
 	return &types.MsgOwnerExecResponse{}, nil
+}
+
+// carriesMessages reports whether msg dispatches messages of its own, as
+// authz's MsgExec, a governance proposal or another owner exec does. An owner
+// exec refuses such a message: the refusals above look at the messages it
+// carries, and a wrapper the app happens to wire (an authz exec whose grantee
+// is its own granter needs no grant) would carry a recovery past them.
+func carriesMessages(msg sdk.Msg) bool {
+	switch msg.(type) {
+	case interface{ GetMsgs() ([]sdk.Msg, error) }:
+		return true
+	case interface{ GetMessages() ([]sdk.Msg, error) }:
+		return true
+	}
+	return false
 }
 
 // providerClientCoherent reports, as an error, that the pinned provider
