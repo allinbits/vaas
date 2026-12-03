@@ -103,8 +103,10 @@ consumer is `PAUSED` no VSC packet flows (the consumer's own evidence packets
 still arrive, to be rejected), so little refreshes the clients; with the
 default `MaxPauseDuration` (45 days) exceeding the client trusting period, a
 long pause with idle relayers can expire the provider's client to that
-consumer. Keep relayers updating the clients through a pause so a governance
-resume does not have to bundle `MsgRecoverClient`
+consumer, and the consumer's client of the provider with it, which on the
+reference consumer only a coordinated hard fork revives. Keep relayers updating
+the clients through a pause so a governance resume does not have to bundle
+`MsgRecoverClient` and the consumer needs no hard fork
 ([consumer-downtime.md](consumer-downtime.md) sections 7 and 9;
 [consumer-liveness.md](consumer-liveness.md) section 3). Note the provider's own
 liveness sweep runs on its block clock and will remove a consumer whose acks go

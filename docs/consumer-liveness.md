@@ -134,8 +134,8 @@ the raw ICS-20 v2 send (`/ibc.core.channel.v2.MsgSendPacket`) and ibc-go's softw
 and parameter updates included. This bounds the damage of a possibly-stale set: the consumer
 refuses value-bearing work under a validator set it cannot trust, and no value leaves it, while keeping
 the recovery path open -- the IBC list still admits the incoming VSC packets that let the
-consumer resync and a client recovery (`MsgRecoverClient`, an owner exec carrying it included),
-and `/cosmos.gov.*` keeps a wired governance module's votes and deposits available. A
+consumer resync and, where governance is wired, a client recovery (`MsgRecoverClient`) carried
+by a proposal (an owner exec is not admitted), and `/cosmos.gov.*` keeps a wired governance module's votes and deposits available. A
 governance proposal passes only when every message it carries would pass on its own, and a
 legacy content proposal never does, so neither governance nor the owner can upgrade the chain
 or change its parameters in safe mode: a fix that needs new code is an off-chain coordinated
