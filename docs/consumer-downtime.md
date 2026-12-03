@@ -445,8 +445,9 @@ stays challengeable for its whole window, whatever the parameters say.
   consumer; updating the clients anyway avoids the `MsgRecoverClient` step at resume time on
   the provider and, on the consumer, the hard fork a lapsed provider client takes there.
   ts-relayer updates a client on its own once it is older than its configured maximum age.
-  A standalone update pays the consumer's fee gates (it carries no delivery), so on a
-  photon-fees consumer whoever keeps the client alive needs a few vouchers.
+  On the consumer, an update that moves the pinned provider client to a newer height is
+  exempt from both fee gates, so keeping it alive takes no vouchers, on a photon-fees consumer
+  or any other.
 - **Read `cannot anchor downtime evidence window` as client coverage, not validator
   behavior.** The provider rejected an accusation because it could not bracket the window end
   between two stored consensus states for that consumer's client -- normally because no state
