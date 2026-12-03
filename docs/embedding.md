@@ -266,7 +266,7 @@ anteDecorators := []sdk.AnteDecorator{
     // ...
     consumerante.NewPhotonFeeDecorator(options.ConsumerKeeper),
     ante.NewDeductFeeDecorator(options.AccountKeeper, options.BankKeeper, options.FeegrantKeeper,
-        consumerante.InfrastructureExemptTxFeeChecker),
+        consumerante.NewFeeExemptTxFeeChecker(app.ConsumerKeeper)),
     // ...
 }
 ```
@@ -282,9 +282,11 @@ can satisfy it with the consumer keeper or its own adapter. It has three modes
 - **While the consumer is in debt or its validator set is stale**, only
   `/ibc.core.` and `/cosmos.gov.` messages are admitted, rejected otherwise with
   `ErrConsumerInDebt`. Note the narrower `/ibc.core.` prefix: ICS-20 v1
-  `MsgTransfer` is blocked in this mode, while an ICS-20 v2 transfer riding
-  `/ibc.core.channel.v2.MsgSendPacket` is allowed. `MsgExec` is not unwrapped, so
-  authz-wrapped IBC messages are rejected too.
+  `MsgTransfer` is blocked in this mode, and so is the one `/ibc.core.`
+  message a user originates, an ICS-20 v2 transfer riding
+  `/ibc.core.channel.v2.MsgSendPacket`: restricted mode is for recovery, and
+  value stays in. `MsgExec` is not unwrapped, so authz-wrapped IBC messages
+  are rejected too.
 - **Otherwise** the transaction passes through untouched.
 
 **Omitting it is silent, and it deletes two whole mechanisms.** `IsVSCStale` and
@@ -304,14 +306,34 @@ photon-only fee policy while the `photon_fees_enabled` consumer param is on and
 is a no-op otherwise, so it is wired unconditionally; it sits immediately
 before fee deduction so the denom it vets is the one deducted
 ([photon_fee_ante.go](../x/vaas/consumer/ante/photon_fee_ante.go)).
-`InfrastructureExemptTxFeeChecker` is the `TxFeeChecker` handed to
-`NewDeductFeeDecorator`: the SDK's minimum-gas-prices floor at CheckTx, except
-that a transaction made up only of `/ibc.core.*` and `/cosmos.gov.*` messages
-skips it ([fee_checker.go](../x/vaas/consumer/ante/fee_checker.go)). The only
-floor a photon-fees chain can run is one in the voucher denom, which the
-relayer never pays; with the SDK default checker in its place, such a floor
-turns the relayer, and with it every VSC packet and every voucher, away at that
-node's mempool.
+`NewFeeExemptTxFeeChecker(consumerKeeper)` builds the `TxFeeChecker`
+handed to `NewDeductFeeDecorator`: atomone-sdk's minimum-gas-prices floor at
+CheckTx, waived for exactly the transactions the photon policy lets through
+unpriced ([fee_checker.go](../x/vaas/consumer/ante/fee_checker.go)):
+
+- while no routable provider client is pinned, bootstrap traffic: IBC core
+  minus the raw ICS-20 v2 send, governance, and the pin. A pin set through
+  `MsgSetProviderClient` is routable from the start;
+- once one is, the relayer's work on the pinned client: a transaction made
+  only of IBC v2 deliveries to it, acknowledgements and timeouts of packets
+  sent over it, and updates of it, with at least one that is not an update;
+  or a transaction made only of updates of it, each carrying a header above
+  its latest height and above the update before it. The relayer never needs the fee token, so packets, the
+  photon transfers that bring the voucher included, always arrive, and the
+  client stays fresh between them, through a pause included.
+
+Everything else pays after the pin: creating a client, updating another
+client, updating the pinned one without moving it forward, registering a
+counterparty, governance. A delivery is no free lever on the chain's state: it
+carries a proof of a packet the provider committed, and ibc-go's
+`RedundantRelayDecorator`, which the reference app wires last, refuses a
+transaction that only repeats deliveries already made. An update that moves
+the pinned client forward carries a header the provider's validators signed,
+which that decorator verifies at CheckTx, and stores one consensus state at a
+height the client has not reached: at most one per provider block, each
+pruned once it ages past the trusting period. With
+atomone-sdk's default checker in its place, a floor turns the bootstrap
+traffic and, after the pin, the relayer away at that node's mempool.
 
 ## 7. The provider's consensus-key rotation refusal
 
@@ -381,7 +403,7 @@ Three ordering constraints:
   **silent**: the provider consensus set and every VSC packet lag by one block.
   The reference app places the provider module last.
 - **`SetOrderBeginBlockers`:** `evidencetypes.ModuleName` after slashing and
-  distribution, per the SDK's own convention; the provider module last.
+  distribution, per atomone-sdk's own convention; the provider module last.
 
 On the consumer, the VAAS consumer module is last in all three orderings and is
 the sole producer of validator updates. It needs neither `no_valupdates`
@@ -508,7 +530,7 @@ without.
 | `x/evidence` on the provider | silent | provider-native double-signs unpunished |
 | `consumerante.NewMsgFilterDecorator` | silent | safe mode and debt gating cease to exist |
 | `consumerante.NewPhotonFeeDecorator` | silent | the photon-only fee policy ceases to exist; any denom pays |
-| `consumerante.InfrastructureExemptTxFeeChecker` in `NewDeductFeeDecorator` | silent, per node | a voucher-denom floor turns the relayer away at that node's mempool |
+| `consumerante.NewFeeExemptTxFeeChecker` in `NewDeductFeeDecorator` | silent, per node | a floor turns the bootstrap traffic and the relayer's work on the pinned client away at that node's mempool |
 | `x/staking` from atomone-sdk, which asks `BeforeConsensusPubKeyRotation` | silent | a colliding rotation succeeds; the validator is dropped from that consumer's set |
 | `no_valupdates_staking` / `no_valupdates_genutil` on the provider | **fatal at genesis** | "validator InitGenesis updates already set by a previous module" |
 | Provider module after staking in `SetOrderEndBlockers` | silent | provider valset and every VSC packet lag one block |
