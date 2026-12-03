@@ -18,6 +18,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	"github.com/cosmos/cosmos-sdk/x/authz"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
 
@@ -209,6 +210,14 @@ func TestOwnerExecRefusesAClientRecovery(t *testing.T) {
 	_, err = f.srv.OwnerExec(f.ctx, ownerExecOf(t, pinOwner, clientParamsUpdate(types.OwnerExecAuthority()), recovery))
 	require.ErrorIs(t, err, types.ErrInvalidOwnerExec)
 	require.Empty(t, f.router.executed, "nothing executes when the exec carries a recovery")
+
+	// Nor can a recovery hide in a message that dispatches others: an authz
+	// exec whose grantee is the consumer module account needs no grant.
+	wrapped := authz.NewMsgExec(types.OwnerExecAuthority(), []sdk.Msg{recovery})
+	_, err = f.srv.OwnerExec(f.ctx, ownerExecOf(t, pinOwner, &wrapped))
+	require.ErrorIs(t, err, types.ErrInvalidOwnerExec)
+	require.ErrorContains(t, err, "carries messages of its own")
+	require.Empty(t, f.router.executed)
 }
 
 // The pin's coherence rule holds after every exec: one that leaves the
