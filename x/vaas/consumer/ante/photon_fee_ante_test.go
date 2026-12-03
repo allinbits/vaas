@@ -189,8 +189,9 @@ func TestPhotonFeeDecorator(t *testing.T) {
 // TestPhotonFeeDecoratorExemptsOnlyRelayingOnThePinnedClient: with a
 // routable pin, the relayer's work on the pinned client passes whatever it
 // pays, so packets always arrive, the transfers that bring the voucher
-// included; every other transaction, other IBC core traffic and governance
-// included, pays in the voucher. During bootstrap nothing is priced.
+// included, and the client stays fresh between them; every other
+// transaction, other IBC core traffic and governance included, pays in the
+// voucher. During bootstrap nothing is priced.
 func TestPhotonFeeDecoratorExemptsOnlyRelayingOnThePinnedClient(t *testing.T) {
 	photon := ExpectedPhotonDenom(pinned)
 	uatone := sdk.NewCoins(sdk.NewInt64Coin("uatone", 100))
@@ -206,7 +207,9 @@ func TestPhotonFeeDecoratorExemptsOnlyRelayingOnThePinnedClient(t *testing.T) {
 		{name: "enforcing: a delivery on the pinned client with a non-photon fee passes", msgs: []sdk.Msg{recvOn(pinned)}, fee: uatone},
 		{name: "enforcing: an acknowledgement on the pinned client with an empty fee passes", msgs: []sdk.Msg{ackOn(pinned)}, fee: sdk.NewCoins()},
 		{name: "enforcing: a delivery to another client with an empty fee is rejected", msgs: []sdk.Msg{recvOn("07-tendermint-1")}, fee: sdk.NewCoins(), expectErr: true},
-		{name: "enforcing: a standalone client update with an empty fee is rejected", msgs: []sdk.Msg{updateOf(pinned)}, fee: sdk.NewCoins(), expectErr: true},
+		{name: "enforcing: an update of the pinned client to a newer height with an empty fee passes", msgs: []sdk.Msg{updateTo(pinned, latest+1)}, fee: sdk.NewCoins()},
+		{name: "enforcing: an update of the pinned client that does not move it forward with an empty fee is rejected", msgs: []sdk.Msg{updateTo(pinned, latest)}, fee: sdk.NewCoins(), expectErr: true},
+		{name: "enforcing: a newer update of another client with an empty fee is rejected", msgs: []sdk.Msg{updateTo("07-tendermint-1", latest+1)}, fee: sdk.NewCoins(), expectErr: true},
 		{name: "enforcing: a delivery bundled with a user message pays", msgs: []sdk.Msg{recvOn(pinned), bankSendMsg()}, fee: uatone, expectErr: true},
 		{name: "enforcing: creating a client with a non-photon fee is rejected", msgs: []sdk.Msg{&clienttypes.MsgCreateClient{}}, fee: uatone, expectErr: true},
 		{name: "enforcing: governance with a non-photon fee is rejected", msgs: []sdk.Msg{&govtypes.MsgVote{}}, fee: uatone, expectErr: true},
@@ -216,7 +219,7 @@ func TestPhotonFeeDecoratorExemptsOnlyRelayingOnThePinnedClient(t *testing.T) {
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			keeper := mockConsumerKeeper{providerClientFound: true, routableClient: !tc.bootstrap, photonFees: true}
+			keeper := mockConsumerKeeper{providerClientFound: true, routableClient: !tc.bootstrap, photonFees: true, latestHeight: latest}
 			nextCalled, err := runPhotonDecorator(t, keeper, mockFeeTx{msgs: tc.msgs, fee: tc.fee, gas: 100000}, false)
 			if tc.expectErr {
 				require.ErrorIs(t, err, consumertypes.ErrInvalidFeeDenom)

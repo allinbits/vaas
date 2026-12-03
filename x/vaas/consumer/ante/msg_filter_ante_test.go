@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 	protov2 "google.golang.org/protobuf/proto"
 
+	clienttypes "github.com/cosmos/ibc-go/v10/modules/core/02-client/types"
 	channeltypes "github.com/cosmos/ibc-go/v10/modules/core/04-channel/types"
 	channeltypesv2 "github.com/cosmos/ibc-go/v10/modules/core/04-channel/v2/types"
 
@@ -27,6 +28,7 @@ type mockConsumerKeeper struct {
 	vscStale            bool
 	routableClient      bool
 	photonFees          bool
+	latestHeight        uint64
 }
 
 func (m mockConsumerKeeper) GetProviderClientID(context.Context) (string, bool) {
@@ -47,6 +49,10 @@ func (m mockConsumerKeeper) IsVSCStale(context.Context) bool {
 
 func (m mockConsumerKeeper) HasRoutableProviderClient(context.Context) bool {
 	return m.providerClientFound && m.routableClient
+}
+
+func (m mockConsumerKeeper) ProviderClientLatestHeight(context.Context) clienttypes.Height {
+	return clienttypes.NewHeight(0, m.latestHeight)
 }
 
 type mockTx struct {

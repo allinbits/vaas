@@ -4,6 +4,8 @@ import (
 	"context"
 
 	transfertypes "github.com/cosmos/ibc-go/v10/modules/apps/transfer/types"
+	clienttypes "github.com/cosmos/ibc-go/v10/modules/core/02-client/types"
+	ibcexported "github.com/cosmos/ibc-go/v10/modules/core/exported"
 
 	errorsmod "cosmossdk.io/errors"
 
@@ -28,12 +30,14 @@ const PhotonBaseDenom = "uphoton"
 
 // PhotonFeeKeeper is the narrow consumer-keeper dependency: it reports whether
 // the chain enforces photon-only fees, resolves the provider (AtomOne) IBC
-// client the photon voucher denom is anchored to, and reports whether that
-// client can actually carry packets yet.
+// client the photon voucher denom is anchored to, reports whether that
+// client can actually carry packets yet, and the latest height it has
+// reached.
 type PhotonFeeKeeper interface {
 	PhotonFeesEnabled(ctx context.Context) bool
 	GetProviderClientID(ctx context.Context) (string, bool)
 	HasRoutableProviderClient(ctx context.Context) bool
+	ProviderClientLatestHeight(ctx context.Context) clienttypes.Height
 }
 
 // PhotonFeeDecorator rejects transactions whose fees are not paid in the
@@ -93,7 +97,8 @@ type PhotonFeeKeeper interface {
 //     One kind of transaction is exempt while enforcing: the relayer's work
 //     on the pinned client (isPinnedClientRelayTx), deliveries,
 //     acknowledgements and timeouts with the updates of that client that
-//     carry them. The relayer never needs to hold vouchers, so packets, the
+//     carry them, and updates of that client on their own that move it to a
+//     newer height. The relayer never needs to hold vouchers, so packets, the
 //     photon transfers that bring vouchers included, always arrive: a chain
 //     with no voucher left can always receive one. Everything else pays in
 //     the voucher, other IBC core traffic and governance included: a
@@ -142,7 +147,8 @@ func (d PhotonFeeDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bool
 		return next(ctx, tx, simulate)
 	}
 
-	if isPinnedClientRelayTx(tx.GetMsgs(), providerClientID) {
+	latestHeight := func() ibcexported.Height { return d.keeper.ProviderClientLatestHeight(ctx) }
+	if isPinnedClientRelayTx(tx.GetMsgs(), providerClientID, latestHeight) {
 		// The relayer's work on the pinned client, see the type godoc.
 		return next(ctx, tx, simulate)
 	}

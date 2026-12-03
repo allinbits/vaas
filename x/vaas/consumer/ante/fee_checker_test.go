@@ -6,9 +6,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
+
 	transfertypes "github.com/cosmos/ibc-go/v10/modules/apps/transfer/types"
 	clienttypes "github.com/cosmos/ibc-go/v10/modules/core/02-client/types"
 	channeltypesv2 "github.com/cosmos/ibc-go/v10/modules/core/04-channel/v2/types"
+	ibcexported "github.com/cosmos/ibc-go/v10/modules/core/exported"
+	ibctm "github.com/cosmos/ibc-go/v10/modules/light-clients/07-tendermint"
 
 	sdkmath "cosmossdk.io/math"
 
@@ -18,8 +22,12 @@ import (
 	consumertypes "github.com/allinbits/vaas/x/vaas/consumer/types"
 )
 
-// pinned is the client id mockConsumerKeeper reports as pinned.
-const pinned = "07-tendermint-0"
+// pinned is the client id mockConsumerKeeper reports as pinned, and latest
+// the height the tests set as its latest.
+const (
+	pinned = "07-tendermint-0"
+	latest = 10
+)
 
 func recvOn(clientID string) *channeltypesv2.MsgRecvPacket {
 	return &channeltypesv2.MsgRecvPacket{Packet: channeltypesv2.Packet{DestinationClient: clientID}}
@@ -37,10 +45,37 @@ func updateOf(clientID string) *clienttypes.MsgUpdateClient {
 	return &clienttypes.MsgUpdateClient{ClientId: clientID}
 }
 
+func providerHeader(height int64) *ibctm.Header {
+	return &ibctm.Header{SignedHeader: &cmtproto.SignedHeader{Header: &cmtproto.Header{ChainID: "provider", Height: height}}}
+}
+
+func mustUpdate(clientID string, clientMsg ibcexported.ClientMessage) *clienttypes.MsgUpdateClient {
+	msg, err := clienttypes.NewMsgUpdateClient(clientID, clientMsg, "")
+	if err != nil {
+		panic(err)
+	}
+	return msg
+}
+
+// updateTo is an update of the client carrying a provider header at height.
+func updateTo(clientID string, height int64) *clienttypes.MsgUpdateClient {
+	return mustUpdate(clientID, providerHeader(height))
+}
+
+func misbehaviourOf(clientID string) *clienttypes.MsgUpdateClient {
+	return mustUpdate(clientID, &ibctm.Misbehaviour{Header1: providerHeader(latest + 1), Header2: providerHeader(latest + 1)})
+}
+
+func latestAt(height uint64) func() ibcexported.Height {
+	return func() ibcexported.Height { return clienttypes.NewHeight(0, height) }
+}
+
 // TestIsPinnedClientRelayTx: only deliveries to, and acknowledgements and
 // timeouts of packets sent over, the pinned client, with updates of that
-// client, are the relayer's work on it; a standalone update is not, and one
-// message about anything else disqualifies the transaction.
+// client, are the relayer's work on it, and so are updates of it on their own
+// that each move it past its latest height; an update that moves nothing
+// forward is not, and one message about anything else disqualifies the
+// transaction.
 func TestIsPinnedClientRelayTx(t *testing.T) {
 	const other = "07-tendermint-1"
 	testCases := []struct {
@@ -52,8 +87,17 @@ func TestIsPinnedClientRelayTx(t *testing.T) {
 		{name: "an acknowledgement", msgs: []sdk.Msg{ackOn(pinned)}, want: true},
 		{name: "a timeout", msgs: []sdk.Msg{timeoutOn(pinned)}, want: true},
 		{name: "an update with deliveries", msgs: []sdk.Msg{updateOf(pinned), recvOn(pinned), ackOn(pinned)}, want: true},
+		{name: "an update to an older height with deliveries", msgs: []sdk.Msg{updateTo(pinned, latest-1), recvOn(pinned)}, want: true},
+		{name: "a standalone update to a newer height", msgs: []sdk.Msg{updateTo(pinned, latest+1)}, want: true},
+		{name: "standalone updates all to newer heights", msgs: []sdk.Msg{updateTo(pinned, latest+1), updateTo(pinned, latest+2)}, want: true},
 		{name: "no messages", msgs: nil},
-		{name: "a standalone update", msgs: []sdk.Msg{updateOf(pinned)}},
+		{name: "a standalone update at the latest height", msgs: []sdk.Msg{updateTo(pinned, latest)}},
+		{name: "a standalone update to an older height", msgs: []sdk.Msg{updateTo(pinned, latest-1)}},
+		{name: "standalone updates, one to an older height", msgs: []sdk.Msg{updateTo(pinned, latest+1), updateTo(pinned, latest-1)}},
+		{name: "a standalone update with no header", msgs: []sdk.Msg{updateOf(pinned)}},
+		{name: "a standalone misbehaviour", msgs: []sdk.Msg{misbehaviourOf(pinned)}},
+		{name: "a newer update of another client", msgs: []sdk.Msg{updateTo(other, latest+1)}},
+		{name: "a newer update with a user message", msgs: []sdk.Msg{updateTo(pinned, latest+1), bankSendMsg()}},
 		{name: "a delivery to another client", msgs: []sdk.Msg{recvOn(other)}},
 		{name: "an acknowledgement over another client", msgs: []sdk.Msg{ackOn(other)}},
 		{name: "a timeout over another client", msgs: []sdk.Msg{timeoutOn(other)}},
@@ -65,15 +109,41 @@ func TestIsPinnedClientRelayTx(t *testing.T) {
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.want, isPinnedClientRelayTx(tc.msgs, pinned))
+			require.Equal(t, tc.want, isPinnedClientRelayTx(tc.msgs, pinned, latestAt(latest)))
 		})
 	}
-	require.False(t, isPinnedClientRelayTx([]sdk.Msg{recvOn("")}, ""), "no pin, no relay exemption")
+	require.False(t, isPinnedClientRelayTx([]sdk.Msg{recvOn("")}, "", latestAt(latest)), "no pin, no relay exemption")
+}
+
+// TestIsPinnedClientRelayTxReadsTheHeightOnlyForUpdatesOnTheirOwn: the
+// client's latest height is read for a transaction made only of updates of
+// the pinned client, and for nothing else.
+func TestIsPinnedClientRelayTxReadsTheHeightOnlyForUpdatesOnTheirOwn(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		msgs  []sdk.Msg
+		reads int
+	}{
+		{name: "a delivery", msgs: []sdk.Msg{updateTo(pinned, latest+1), recvOn(pinned)}},
+		{name: "a user message", msgs: []sdk.Msg{bankSendMsg()}},
+		{name: "a delivery to another client", msgs: []sdk.Msg{updateTo(pinned, latest+1), recvOn("07-tendermint-1")}},
+		{name: "updates on their own", msgs: []sdk.Msg{updateTo(pinned, latest+1), updateTo(pinned, latest+2)}, reads: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reads := 0
+			isPinnedClientRelayTx(tc.msgs, pinned, func() ibcexported.Height {
+				reads++
+				return clienttypes.NewHeight(0, latest)
+			})
+			require.Equal(t, tc.reads, reads)
+		})
+	}
 }
 
 // TestFeeExemptTxFeeChecker: the node fee floor is waived for bootstrap
 // traffic while no routable provider client is pinned, and for the relayer's
-// work on the pinned client once one is; everything else pays it.
+// work on the pinned client once one is, updates that move it forward on
+// their own included; everything else pays it.
 func TestFeeExemptTxFeeChecker(t *testing.T) {
 	minPrices := sdk.NewDecCoins(sdk.NewDecCoinFromDec("uatone", sdkmath.LegacyMustNewDecFromStr("0.01")))
 	checkCtx := sdk.Context{}.WithIsCheckTx(true).WithMinGasPrices(minPrices)
@@ -81,7 +151,8 @@ func TestFeeExemptTxFeeChecker(t *testing.T) {
 
 	delivery := []sdk.Msg{updateOf(pinned), recvOn(pinned)}
 	createClient := []sdk.Msg{&clienttypes.MsgCreateClient{}}
-	update := []sdk.Msg{updateOf(pinned)}
+	staleUpdate := []sdk.Msg{updateTo(pinned, latest)}
+	newerUpdate := []sdk.Msg{updateTo(pinned, latest+1)}
 	pin := []sdk.Msg{&consumertypes.MsgSetProviderClient{}}
 	gov := []sdk.Msg{&govtypes.MsgVote{}}
 	user := []sdk.Msg{bankSendMsg()}
@@ -106,7 +177,8 @@ func TestFeeExemptTxFeeChecker(t *testing.T) {
 		{name: "pinned: a delivery on the pinned client with no fee passes the floor", ctx: checkCtx, tx: mockFeeTx{msgs: delivery, fee: noFee, gas: 100000}},
 		{name: "pinned: an acknowledgement and a timeout with no fee pass the floor", ctx: checkCtx, tx: mockFeeTx{msgs: []sdk.Msg{ackOn(pinned), timeoutOn(pinned)}, fee: noFee, gas: 100000}},
 		{name: "pinned: a delivery to another client with no fee is rejected", ctx: checkCtx, tx: mockFeeTx{msgs: []sdk.Msg{recvOn("07-tendermint-1")}, fee: noFee, gas: 100000}, expectErr: true},
-		{name: "pinned: a standalone client update with no fee is rejected", ctx: checkCtx, tx: mockFeeTx{msgs: update, fee: noFee, gas: 100000}, expectErr: true},
+		{name: "pinned: an update of the pinned client to a newer height with no fee passes the floor", ctx: checkCtx, tx: mockFeeTx{msgs: newerUpdate, fee: noFee, gas: 100000}},
+		{name: "pinned: an update of the pinned client that does not move it forward with no fee is rejected", ctx: checkCtx, tx: mockFeeTx{msgs: staleUpdate, fee: noFee, gas: 100000}, expectErr: true},
 		{name: "pinned: creating a client with no fee is rejected", ctx: checkCtx, tx: mockFeeTx{msgs: createClient, fee: noFee, gas: 100000}, expectErr: true},
 		{name: "pinned: governance with no fee is rejected", ctx: checkCtx, tx: mockFeeTx{msgs: gov, fee: noFee, gas: 100000}, expectErr: true},
 		{name: "pinned: a user tx meeting the floor passes", ctx: checkCtx, tx: mockFeeTx{msgs: user, fee: atFloor, gas: 100000}, expectFee: atFloor},
@@ -118,6 +190,7 @@ func TestFeeExemptTxFeeChecker(t *testing.T) {
 			checker := NewFeeExemptTxFeeChecker(mockConsumerKeeper{
 				providerClientFound: !tc.bootstrap,
 				routableClient:      !tc.bootstrap,
+				latestHeight:        latest,
 			})
 			fee, _, err := checker(tc.ctx, tc.tx)
 			if tc.expectErr {
