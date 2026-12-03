@@ -188,7 +188,7 @@ func TestMsgFilterDecoratorJudgesProposalsByTheirMessagesWhenInDebt(t *testing.T
 		admit bool
 	}{
 		{name: "a proposal recovering a client", msg: proposal(&clienttypes.MsgRecoverClient{Signer: gov}), admit: true},
-		{name: "a proposal carrying an owner exec that recovers a client", msg: proposal(ownerExecCarrying(t, &clienttypes.MsgRecoverClient{})), admit: true},
+		{name: "a proposal carrying an owner exec that recovers a client", msg: proposal(ownerExecCarrying(t, &clienttypes.MsgRecoverClient{}))},
 		{name: "a proposal with no messages", msg: proposal(), admit: true},
 		{name: "a proposal updating the consumer params", msg: proposal(&consumertypes.MsgUpdateParams{Authority: gov})},
 		{name: "a proposal carrying an owner exec that updates params", msg: proposal(ownerExecCarrying(t, &consumertypes.MsgUpdateParams{}))},
@@ -368,38 +368,28 @@ func TestMsgFilterDecoratorPrePinAllowsGov(t *testing.T) {
 	require.True(t, nextCalled)
 }
 
-// The owner's exec is judged by what it carries: pre-pin, a client recovery
-// passes like any IBC message and a parameter update is refused like any
-// other message; in restricted mode, the raw send it carries is refused like
-// a bare one and the recovery passes.
-func TestMsgFilterDecoratorJudgesOwnerExecByItsMessages(t *testing.T) {
-	recovery := ownerExecCarrying(t, &clienttypes.MsgRecoverClient{})
+// An owner exec carries the chain's authority, never infrastructure traffic:
+// it is refused before the pin and in restricted mode whatever it carries,
+// IBC messages included, and passes only in normal mode.
+func TestMsgFilterDecoratorAdmitsOwnerExecOnlyInNormalMode(t *testing.T) {
+	ibcUpdate := ownerExecCarrying(t, &clienttypes.MsgUpdateClient{})
 	params := ownerExecCarrying(t, &consumertypes.MsgUpdateParams{})
-	rawSend := ownerExecCarrying(t, &channeltypesv2.MsgSendPacket{})
-	nested := ownerExecCarrying(t, recovery)
 
-	prePin := mockConsumerKeeper{providerClientFound: false}
-	nextCalled, err := runDecorator(t, prePin, []sdk.Msg{recovery})
+	for _, k := range []mockConsumerKeeper{
+		{providerClientFound: false},
+		{providerClientFound: true, inDebt: true},
+		{providerClientFound: true, vscStale: true},
+	} {
+		for _, exec := range []sdk.Msg{ibcUpdate, params} {
+			nextCalled, err := runDecorator(t, k, []sdk.Msg{exec})
+			require.Error(t, err)
+			require.False(t, nextCalled)
+		}
+	}
+
+	nextCalled, err := runDecorator(t, mockConsumerKeeper{providerClientFound: true}, []sdk.Msg{params})
 	require.NoError(t, err)
 	require.True(t, nextCalled)
-	nextCalled, err = runDecorator(t, prePin, []sdk.Msg{params})
-	require.Error(t, err)
-	require.False(t, nextCalled)
-	nextCalled, err = runDecorator(t, prePin, []sdk.Msg{nested})
-	require.Error(t, err, "a nested owner exec is not admitted")
-	require.False(t, nextCalled)
-
-	inDebt := mockConsumerKeeper{providerClientFound: true, inDebt: true}
-	nextCalled, err = runDecorator(t, inDebt, []sdk.Msg{recovery})
-	require.NoError(t, err)
-	require.True(t, nextCalled)
-	nextCalled, err = runDecorator(t, inDebt, []sdk.Msg{rawSend})
-	require.Error(t, err)
-	require.True(t, errorsmod.IsOf(err, consumertypes.ErrConsumerInDebt))
-	require.False(t, nextCalled)
-	nextCalled, err = runDecorator(t, inDebt, []sdk.Msg{params})
-	require.Error(t, err)
-	require.False(t, nextCalled)
 }
 
 // The disabled modules stay disabled inside an owner exec.
@@ -415,7 +405,7 @@ func TestDisabledModulesDecoratorLooksIntoOwnerExec(t *testing.T) {
 	require.Error(t, err)
 	require.False(t, nextCalled)
 
-	_, err = decorator.AnteHandle(sdk.Context{}, mockTx{msgs: []sdk.Msg{ownerExecCarrying(t, &clienttypes.MsgRecoverClient{})}}, false, next)
+	_, err = decorator.AnteHandle(sdk.Context{}, mockTx{msgs: []sdk.Msg{ownerExecCarrying(t, &consumertypes.MsgUpdateParams{})}}, false, next)
 	require.NoError(t, err)
 	require.True(t, nextCalled)
 }

@@ -37,10 +37,11 @@ A new consumer starts with no provider client and rejects every validator-set
 packet until this pin is set. Only the owner the provider seeded into the
 consumer params (or the chain's authority) may set it, exactly once: the
 named client must be an Active tendermint client tracking the provider chain
-id pinned at genesis, with a registered IBC v2 counterparty. Recovering an
-expired or frozen pinned client afterwards is MsgRecoverClient by the chain's
-authority (the owner, through owner-exec, on the reference consumer), which
-substitutes fresh client state under the same client id.`,
+id pinned at genesis, with a registered IBC v2 counterparty. An expired or
+frozen pinned client is recovered in place, under the same client id: by
+MsgRecoverClient where the app wires a governance authority, and by a
+coordinated hard fork on the reference consumer, whose owner may not recover
+a client.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clientCtx, err := client.GetClientTxContext(cmd)
