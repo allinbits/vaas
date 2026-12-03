@@ -1,10 +1,14 @@
 package e2e
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
+
+	"github.com/ory/dockertest/v3/docker"
 )
 
 // testOwnerExec: the consumer's owner holds the reference consumer's
@@ -35,10 +39,14 @@ func (s *IntegrationTestSuite) testOwnerExec() {
 	s.Require().NotEmpty(authority.Owner, "the provider seeds the owner into the consumer params")
 
 	before := s.consumerVoucherBalance(authority.Owner, voucherDenom)
+	sent := time.Now()
 	s.transferPhotonToConsumer(authority.Owner, "20000000")
-	s.Require().Eventuallyf(func() bool {
+	if !s.Eventually(func() bool {
 		return s.consumerVoucherBalance(authority.Owner, voucherDenom) > before
-	}, 5*time.Minute, 5*time.Second, "photon vouchers for the owner never arrived on the consumer")
+	}, 5*time.Minute, 5*time.Second) {
+		s.Require().Failf("photon vouchers for the owner never arrived on the consumer",
+			"owner %s, voucher %s\n%s", authority.Owner, voucherDenom, s.consumerReceiveRecord(authority.Owner, sent))
+	}
 
 	// The update carries the whole params back, with one entry changed; the
 	// CLI prints them proto-JSON encoded, which is what the message file
@@ -84,6 +92,35 @@ func (s *IntegrationTestSuite) testOwnerExec() {
 		s.requireTxCommittedOn(s.consumerValRes[0].Container.ID, consumerBinary, consumerHomePath, ownerExec("owner"))
 		s.Require().Equal(entries+1, s.historicalEntries(s.queryConsumerParamsJSON()), "the owner's parameter update must apply")
 	})
+}
+
+// consumerReceiveRecord gathers what the consumer did with the packets it
+// received since the given time: the address's balances, and every
+// packet-receive and acknowledgement line of the consumer node's log, which
+// carry each receive's result and, for a refused one, the error.
+func (s *IntegrationTestSuite) consumerReceiveRecord(address string, since time.Time) string {
+	var record strings.Builder
+	body, err := httpGet(fmt.Sprintf("%s/cosmos/bank/v1beta1/balances/%s", s.consumerRESTEndpoint(), address))
+	fmt.Fprintf(&record, "balances of %s: %s (err %v)\n", address, body, err)
+
+	var logs bytes.Buffer
+	err = s.dkrPool.Client.Logs(docker.LogsOptions{
+		Container:    s.consumerValRes[0].Container.ID,
+		OutputStream: &logs,
+		ErrorStream:  &logs,
+		Stdout:       true,
+		Stderr:       true,
+		Since:        since.Add(-time.Minute).Unix(),
+	})
+	fmt.Fprintf(&record, "consumer packet log since %s (err %v):\n", since.Format(time.RFC3339), err)
+	for _, line := range strings.Split(logs.String(), "\n") {
+		lower := strings.ToLower(line)
+		if strings.Contains(lower, "packet") || strings.Contains(lower, "acknowledgement") || strings.Contains(lower, "transfer") {
+			record.WriteString(line)
+			record.WriteString("\n")
+		}
+	}
+	return record.String()
 }
 
 // queryConsumerParamsJSON returns the consumer params as the CLI prints them
