@@ -129,13 +129,14 @@ While stale (or while flagged in debt for unpaid fees), the consumer's transacti
 gate restricts incoming transactions to IBC relayer and client-recovery messages (an explicit
 list of ibc-go core messages: client creation, update (misbehaviour included), upgrade and
 recovery, connection and channel handshakes, packet delivery, acknowledgement and timeout, IBC
-v2 counterparty registration) and `/cosmos.gov.*` messages, rejecting every other transaction:
+v2 counterparty registration and client configuration) and `/cosmos.gov.*` messages, rejecting every other transaction:
 the raw ICS-20 v2 send (`/ibc.core.channel.v2.MsgSendPacket`) and ibc-go's software upgrade
 and parameter updates included. This bounds the damage of a possibly-stale set: the consumer
 refuses value-bearing work under a validator set it cannot trust, and no value leaves it, while keeping
 the recovery path open -- the IBC list still admits the incoming VSC packets that let the
 consumer resync and, where governance is wired, a client recovery (`MsgRecoverClient`) carried
-by a proposal (an owner exec is not admitted), and `/cosmos.gov.*` keeps a wired governance module's votes and deposits available. A
+by a proposal, and the owner's reset of the pinned client's allowed relayers (`MsgUpdateClientConfig`,
+the one owner exec admitted), and `/cosmos.gov.*` keeps a wired governance module's votes and deposits available. A
 governance proposal passes only when every message it carries would pass on its own, and a
 legacy content proposal never does, so neither governance nor the owner can upgrade the chain
 or change its parameters in safe mode: a fix that needs new code is an off-chain coordinated
