@@ -176,8 +176,9 @@ func hasPositivePower(updates []abci.ValidatorUpdate) bool {
 // through ibc-go's verified client upgrade (MsgUpgradeClient adopts the chain
 // id of the upgraded client state the old chain committed under its upgrade
 // path, which proves the provider itself committed the new id) or through a
-// recovery by the chain's authority, and the owner's own recovery through an
-// exec is held to the stored id (providerClientCoherent). So a packet over
+// recovery by the chain's authority where governance holds it; an owner exec
+// refuses a recovery outright and may not leave the pinned client on another
+// chain id (providerClientCoherent). So a packet over
 // the pinned client, held Active by ibc-go, that tracks another chain id
 // re-pins the stored id to it and proceeds (followProviderChainID); a
 // provider chain-id change needs nothing from the consumer's owner. A packet
