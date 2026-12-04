@@ -216,6 +216,8 @@ func TestPhotonFeeDecoratorExemptsOnlyRelayingOnThePinnedClient(t *testing.T) {
 		{name: "enforcing: creating a client paying photon passes", msgs: []sdk.Msg{&clienttypes.MsgCreateClient{}}, fee: inPhoton},
 		{name: "bootstrap: a delivery with an empty fee passes", bootstrap: true, msgs: []sdk.Msg{recvOn(pinned)}, fee: sdk.NewCoins()},
 		{name: "bootstrap: creating a client with a non-photon fee passes", bootstrap: true, msgs: []sdk.Msg{&clienttypes.MsgCreateClient{}}, fee: uatone},
+		{name: "enforcing: an owner exec with an empty fee is rejected", msgs: []sdk.Msg{ownerExecCarrying(t, &consumertypes.MsgUpdateParams{})}, fee: sdk.NewCoins(), expectErr: true},
+		{name: "enforcing: an owner exec carrying a delivery is not relaying and pays", msgs: []sdk.Msg{ownerExecCarrying(t, recvOn(pinned))}, fee: sdk.NewCoins(), expectErr: true},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {

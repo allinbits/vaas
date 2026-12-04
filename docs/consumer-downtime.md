@@ -350,8 +350,12 @@ Two governance exits:
   (45 days) exceeds the client trusting period, so a long pause with idle relayers can
   expire the client. An expired or frozen client fails the resume with instructions to
   bundle ibc-go's `MsgRecoverClient` (client substitution, already governance-gated) in the
-  same proposal. Client expiry during a pause is therefore a recoverable inconvenience, not
-  a death sentence -- which is why `MaxPauseDuration` is not bounded by the trusting period.
+  same proposal. Client expiry during a pause is therefore a recoverable inconvenience on the
+  provider, not a death sentence -- which is why `MaxPauseDuration` is not bounded by the
+  trusting period. The consumer's client of the provider lapses the same way, and there the
+  reference consumer has no on-chain recovery (its owner may not recover a client, see
+  [embedding.md](embedding.md)): it must be kept updated through the pause (section 9), or the
+  resumed consumer takes a coordinated hard fork.
   A resume after a light-client pause also waits out the fork's evidence: a recovery keeps
   the client's pre-fork consensus states, and the conflicting headers verify against them on
   either submission path until those states age out of the trusting period, so a consumer
@@ -438,7 +442,12 @@ stays challengeable for its whole window, whatever the parameters say.
   stake; see [queries-reference.md](queries-reference.md). A validator that was online
   should challenge well inside the window.
 - **Keep clients fresh during pauses.** Relayers have no packet traffic on a paused
-  consumer; updating the clients anyway avoids the `MsgRecoverClient` step at resume time.
+  consumer; updating the clients anyway avoids the `MsgRecoverClient` step at resume time on
+  the provider and, on the consumer, the hard fork a lapsed provider client takes there.
+  ts-relayer updates a client on its own once it is older than its configured maximum age.
+  On the consumer, an update that moves the pinned provider client to a newer height is
+  exempt from both fee gates, so keeping it alive takes no vouchers, on a photon-fees consumer
+  or any other.
 - **Read `cannot anchor downtime evidence window` as client coverage, not validator
   behavior.** The provider rejected an accusation because it could not bracket the window end
   between two stored consensus states for that consumer's client -- normally because no state
@@ -472,13 +481,14 @@ stays challengeable for its whole window, whatever the parameters say.
   that simply reports the provider's chain id passes the chain-id check while carrying a
   different validator set. What stops it is that the provider client is never inferred from
   traffic at all: a new consumer starts with no provider client pinned and rejects every VSC
-  packet until the owner seeded into the consumer params (or governance) pins the
-  relayer-created client explicitly with `MsgSetProviderClient`, exactly once. Were the pin
+  packet until the owner seeded into the consumer params (or the chain's authority) pins
+  the relayer-created client explicitly with `MsgSetProviderClient`, exactly once. Were the pin
   ever movable by an incoming packet, such a packet would redirect every downtime evidence
   packet to a chain that discards them, and a large `valset_update_id` in the same packet
   would strand the real provider below the dedup watermark for good. Recovering an expired
-  or frozen pin is a governance `MsgRecoverClient`, which substitutes fresh client state
-  under the same client id and leaves the pin intact -- the client id is identity here (the
+  or frozen pin is a governance `MsgRecoverClient` where the consumer wires governance, and a
+  coordinated hard fork on the reference consumer, whose owner may not recover a client;
+  either substitutes fresh client state under the same client id and leaves the pin intact -- the client id is identity here (the
   photon fee denom derives from it, and the provider keys downtime state by its own client
   ids), which is why no path replaces a pin with a different client.
 

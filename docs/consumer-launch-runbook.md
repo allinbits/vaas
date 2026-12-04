@@ -13,7 +13,18 @@ transactions.** Do not skip it.
 Roles in this flow:
 
 - **Consumer owner** -- the account that submits `MsgCreateConsumer`; drives
-  registration and funds the fee pool.
+  registration, funds the fee pool, declares the clients and, on the reference
+  consumer, holds the chain's authority afterwards (`owner-exec`, see
+  [embedding.md](embedding.md)): it is the owner that updates the consumer's
+  parameters or schedules an upgrade. It never recovers a client (below).
+  A handover is two transactions: `MsgUpdateConsumer` on the provider, and an
+  `owner-exec` carrying the consumer's `MsgUpdateParams` with the new
+  `owner_address` on the consumer, since the provider seeds the owner once.
+  That `MsgUpdateParams` carries the full parameter set, not a diff (a field
+  left out is reset, `photon_fees_enabled` to off), so read the current set
+  back with `consumerd query vaasconsumer params -o json` and change only the
+  owner. An exec that leaves the consumer with no usable owner (empty, or the
+  consumer module account itself) is refused.
 - **Relayer** -- creates the IBC v2 clients; the provider never creates them.
 - **Provider governance** -- only needed for pause/resume/removal, not for a
   normal launch.
@@ -126,9 +137,19 @@ consumerd tx vaasconsumer set-provider-client <consumer-side-client-id> --from <
 Each declaration is validated before it binds (an active tendermint client of
 the right chain id with a registered counterparty; on the provider side also a
 trusting period above the downtime challenge horizon) and is permanent once
-accepted ([security-model.md](security-model.md)). VSC delivery starts at the
-first epoch boundary after the provider-side declaration. In localnet and e2e
-the relayer is the `ts-relayer` and the declarations are scripted; see
+accepted ([security-model.md](security-model.md)). A pinned client that later
+expires or is frozen is recovered in place, under the same id, and on the
+reference consumer not by the owner: ibc-go's `MsgRecoverClient` substitutes
+another client's state without checking which chain it tracks, so an owner
+recovery could hand the consumer's validator set to a chain the owner runs, and
+`owner-exec` refuses it. A dead provider client takes a coordinated hard fork
+of the consumer by its validators. With VSC packets every epoch the client
+lapses mainly during a long pause, when nothing refreshes it: keep it updated
+through the pause ([consumer-downtime.md](consumer-downtime.md) section 9).
+Restricted mode admits no upgrade or parameter change either: a fix that needs
+new code is an off-chain coordinated halt or hard fork. VSC delivery starts at the first epoch boundary after the
+provider-side declaration. In localnet and e2e the relayer is the `ts-relayer`
+and the declarations are scripted; see
 [consumer-lifecycle.md](consumer-lifecycle.md) phase 3 and the localnet
 [app/README.md](../app/README.md).
 
@@ -154,9 +175,11 @@ no partial payment. The in-debt flag rides the next VSC packet to the consumer
 as `ValidatorSetChangePacketData.ConsumerInDebt`, whose transaction admission
 gate (`MsgFilterDecorator` in
 [x/vaas/consumer/ante/msg_filter_ante.go](../x/vaas/consumer/ante/msg_filter_ante.go))
-then restricts incoming transactions to `/ibc.core.*` (minus the raw ICS-20 v2
-send) and `/cosmos.gov.*`, rejecting every application transaction -- the
-same restriction used
+then restricts incoming transactions to IBC relayer and client-recovery
+messages (not the raw ICS-20 v2 send, not ibc-go's software upgrade or
+parameter updates) and `/cosmos.gov.*` (a proposal only when every message it
+carries would pass on its own), rejecting every application transaction --
+the same restriction used
 for a stale set (see [consumer-liveness.md](consumer-liveness.md) section 4). So
 an unfunded consumer launches and then, at its first epoch fee collection,
 becomes debt-gated until funding is restored.
