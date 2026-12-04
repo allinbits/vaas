@@ -351,4 +351,26 @@ func TestQueryOwnerAuthority(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, types.OwnerExecAuthority().String(), res.Authority)
 	require.Equal(t, pinOwner, res.Owner)
+	require.Equal(t, pinOwner, res.LocalOwner)
+
+	// Seeded under the provider's prefix, the owner is also given under this
+	// chain's, the address a transfer to it on this chain must name.
+	ownerBytes, err := sdk.GetFromBech32(pinOwner, "cosmos")
+	require.NoError(t, err)
+	atoneOwner, err := sdk.Bech32ifyAddressBytes("atone", ownerBytes)
+	require.NoError(t, err)
+	params := f.k.GetConsumerParams(f.ctx)
+	params.OwnerAddress = atoneOwner
+	f.k.SetParams(f.ctx, params)
+	res, err = f.k.QueryOwnerAuthority(f.ctx, &types.QueryOwnerAuthorityRequest{})
+	require.NoError(t, err)
+	require.Equal(t, atoneOwner, res.Owner)
+	require.Equal(t, pinOwner, res.LocalOwner)
+
+	params.OwnerAddress = ""
+	f.k.SetParams(f.ctx, params)
+	res, err = f.k.QueryOwnerAuthority(f.ctx, &types.QueryOwnerAuthorityRequest{})
+	require.NoError(t, err)
+	require.Empty(t, res.Owner)
+	require.Empty(t, res.LocalOwner)
 }

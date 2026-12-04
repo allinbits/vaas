@@ -86,7 +86,7 @@ func CmdParams() *cobra.Command {
 func CmdOwnerAuthority() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "owner-authority",
-		Short: "Query the consumer module account owner-exec messages are signed by, and the owner",
+		Short: "Query the consumer module account owner-exec messages are signed by, and the owner (also under this chain's prefix)",
 		Args:  cobra.ExactArgs(0),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clientCtx, err := client.GetClientQueryContext(cmd)

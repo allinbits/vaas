@@ -29,8 +29,9 @@ func (s *IntegrationTestSuite) testOwnerExec() {
 	voucherDenom := photonVoucherDenom(consumerClientID)
 
 	var authority struct {
-		Authority string `json:"authority"`
-		Owner     string `json:"owner"`
+		Authority  string `json:"authority"`
+		Owner      string `json:"owner"`
+		LocalOwner string `json:"local_owner"`
 	}
 	stdout, stderr, err := s.dockerExec(s.consumerValRes[0].Container.ID, []string{
 		consumerBinary, "query", "vaasconsumer", "owner-authority", "--home", consumerHomePath, "-o", "json",
@@ -43,11 +44,15 @@ func (s *IntegrationTestSuite) testOwnerExec() {
 	// The consumer params keep the owner as the provider wrote it, under the
 	// provider's prefix, and the owner check compares address bytes. A
 	// transfer and a balance query address the consumer, so they take the
-	// owner under the consumer's prefix.
+	// owner under the consumer's prefix, which the query gives as well.
+	s.Require().True(strings.HasPrefix(authority.LocalOwner, consumerBech32Prefix+"1"),
+		"the local owner %s is under the consumer's prefix", authority.LocalOwner)
 	_, ownerBytes, err := bech32.DecodeAndConvert(authority.Owner)
 	s.Require().NoError(err, "decoding the owner %s", authority.Owner)
-	ownerOnConsumer, err := bech32.ConvertAndEncode(consumerBech32Prefix, ownerBytes)
-	s.Require().NoError(err)
+	_, localOwnerBytes, err := bech32.DecodeAndConvert(authority.LocalOwner)
+	s.Require().NoError(err, "decoding the local owner %s", authority.LocalOwner)
+	s.Require().Equal(ownerBytes, localOwnerBytes, "the owner and the local owner are one account")
+	ownerOnConsumer := authority.LocalOwner
 
 	before := s.consumerVoucherBalance(ownerOnConsumer, voucherDenom)
 	sent := time.Now()
