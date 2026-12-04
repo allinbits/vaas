@@ -410,6 +410,30 @@ func TestDisabledModulesDecoratorLooksIntoOwnerExec(t *testing.T) {
 	require.True(t, nextCalled)
 }
 
+// The disabled modules stay disabled whichever way the owner's exec and
+// authz's exec wrap each other, at any depth.
+func TestDisabledModulesDecoratorLooksThroughAuthzAndOwnerExecs(t *testing.T) {
+	decorator := NewDisabledModulesDecorator("/cosmos.slashing")
+	next := func(ctx sdk.Context, _ sdk.Tx, _ bool) (sdk.Context, error) { return ctx, nil }
+	authzExec := func(msgs ...sdk.Msg) sdk.Msg {
+		exec := authz.NewMsgExec(testAccAddress(8), msgs)
+		return &exec
+	}
+	disabled := &slashingtypes.MsgUpdateParams{}
+
+	for name, msg := range map[string]sdk.Msg{
+		"an authz exec of an owner exec":             authzExec(ownerExecCarrying(t, disabled)),
+		"an owner exec of an authz exec":             ownerExecCarrying(t, authzExec(disabled)),
+		"an authz exec of an owner exec of an authz": authzExec(ownerExecCarrying(t, authzExec(disabled))),
+	} {
+		_, err := decorator.AnteHandle(sdk.Context{}, mockTx{msgs: []sdk.Msg{msg}}, false, next)
+		require.Error(t, err, name)
+	}
+
+	_, err := decorator.AnteHandle(sdk.Context{}, mockTx{msgs: []sdk.Msg{authzExec(ownerExecCarrying(t, &consumertypes.MsgUpdateParams{}))}}, false, next)
+	require.NoError(t, err)
+}
+
 // Pre-pin, everything else stays rejected: the chain has no synced validator
 // set yet, so value-bearing transactions must not execute.
 func TestMsgFilterDecoratorPrePinStillRejectsOtherMsgs(t *testing.T) {
