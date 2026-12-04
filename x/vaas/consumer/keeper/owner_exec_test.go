@@ -278,8 +278,9 @@ func TestOwnerExecRefusesSendingOnTheConsumerPort(t *testing.T) {
 // The pin's coherence rule holds after every exec: one that leaves the
 // pinned provider client tracking another chain id is refused as a whole.
 // The pinned client is read once before the messages run (where the stored
-// chain id follows it) and once after them; a recovery carried by the exec
-// moves it between the two reads.
+// chain id follows it) and once after them; a message carried by the exec (a
+// client upgrade signed by the consumer module account) moves it between the
+// two reads.
 func TestOwnerExecRefusesLeavingTheProviderClientOnAnotherChain(t *testing.T) {
 	f := newOwnerExecFixture(t)
 	f.k.SetProviderClientID(f.ctx, pinClientID)
