@@ -7,6 +7,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/cosmos-sdk/types/bech32"
 
 	"github.com/allinbits/vaas/x/vaas/consumer/types"
 )
@@ -37,10 +38,25 @@ func (k Keeper) QueryOwnerAuthority(c context.Context, //nolint:golint
 	if req == nil {
 		return nil, status.Errorf(codes.InvalidArgument, "empty request")
 	}
+	owner := k.GetConsumerParams(ctx).OwnerAddress
 	return &types.QueryOwnerAuthorityResponse{
-		Authority: types.OwnerExecAuthority().String(),
-		Owner:     k.GetConsumerParams(ctx).OwnerAddress,
+		Authority:  types.OwnerExecAuthority().String(),
+		Owner:      owner,
+		LocalOwner: localAddress(owner),
 	}, nil
+}
+
+// localAddress re-encodes a bech32 address of any prefix under this chain's
+// account prefix, or returns "" when it is empty or does not decode.
+func localAddress(address string) string {
+	if address == "" {
+		return ""
+	}
+	_, bz, err := bech32.DecodeAndConvert(address)
+	if err != nil {
+		return ""
+	}
+	return sdk.AccAddress(bz).String()
 }
 
 // QueryProviderInfo returns provider information.

@@ -247,7 +247,9 @@ flows and the client must be updated on its own
 powers are not of that kind: a parameter change is the chain's own policy, and
 a scheduled upgrade can halt the chain at its height but take nothing over,
 since validators may skip it (`--unsafe-skip-upgrades`). `query vaasconsumer owner-authority` prints the account to
-sign with and the owner that may submit.
+sign with and the owner that may submit, both as the provider seeded it and
+under the consumer's own prefix (`local_owner`), the address to fund the owner
+by on the consumer.
 
 An exec is refused if it leaves either of two states behind: the pinned
 provider client tracking a chain id other than the provider's, which nothing
