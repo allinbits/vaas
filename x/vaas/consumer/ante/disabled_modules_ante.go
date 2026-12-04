@@ -27,7 +27,7 @@ func (dmd DisabledModulesDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simul
 
 		// Check if there is an attempt to bypass disabled module msg
 		// with authz MsgExec, or with the owner's exec
-		if nestedAuthzMsgExecCheck(msg, dmd.prefixes...) || nestedOwnerExecCheck(msg, dmd.prefixes...) {
+		if nestedDisabledModuleMsgCheck(msg, dmd.prefixes...) {
 			return ctx, fmt.Errorf("tx contains message types from unsupported modules at height %d", currHeight)
 		}
 	}
@@ -35,52 +35,31 @@ func (dmd DisabledModulesDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simul
 	return next(ctx, tx, simulate)
 }
 
-// nestedOwnerExecCheck reports whether msg is an owner exec carrying a
-// message of a disabled module. The handler refuses a nested owner exec, so
-// one level is looked into.
-func nestedOwnerExecCheck(msg sdk.Msg, prefixes ...string) bool {
-	exec, ok := msg.(*consumertypes.MsgOwnerExec)
-	if !ok {
+// nestedDisabledModuleMsgCheck reports whether msg carries a message of a
+// disabled module at any depth, through authz's MsgExec or the owner's exec
+// in either order: an authz exec of an owner exec, or an owner exec of an
+// authz exec.
+func nestedDisabledModuleMsgCheck(msg sdk.Msg, prefixes ...string) bool {
+	var (
+		inner []sdk.Msg
+		err   error
+	)
+	switch m := msg.(type) {
+	case *authz.MsgExec:
+		inner, err = m.GetMessages()
+	case *consumertypes.MsgOwnerExec:
+		inner, err = m.GetMsgs()
+	default:
 		return false
 	}
-	inner, err := exec.GetMsgs()
 	if err != nil {
 		return false
 	}
 	for _, msg := range inner {
-		if hasDisabledModuleMsgs(msg, prefixes...) || nestedAuthzMsgExecCheck(msg, prefixes...) {
+		if hasDisabledModuleMsgs(msg, prefixes...) || nestedDisabledModuleMsgCheck(msg, prefixes...) {
 			return true
 		}
 	}
-	return false
-}
-
-func nestedAuthzMsgExecCheck(msg sdk.Msg, prefixes ...string) bool {
-	msgExec, ok := msg.(*authz.MsgExec)
-
-	if !ok {
-		return false
-	}
-
-	sdkMsgs, err := msgExec.GetMessages()
-	if err != nil {
-		return false
-	}
-
-	for _, msg := range sdkMsgs {
-		if hasDisabledModuleMsgs(msg, prefixes...) {
-			return true
-		}
-
-		// Check for nested authz msgExec
-		_, ok = msg.(*authz.MsgExec)
-		if ok {
-			if nestedAuthzMsgExecCheck(msg, prefixes...) {
-				return true
-			}
-		}
-	}
-
 	return false
 }
 
