@@ -503,7 +503,7 @@ func TestValidateNewChainRejectsRestartOnlyState(t *testing.T) {
 	params := vaastypes.DefaultConsumerParams()
 
 	now := time.Now().UTC()
-	addr := sdk.ConsAddress("validator-addr-restart-only")
+	addr := sdk.ConsAddress("restart-only-valaddr") // 20 bytes, the consensus address width
 	packet := vaastypes.NewEvidencePacketData(addr, 1, []byte{0xFF, 0x03}, 10, 100, math.LegacyNewDecWithPrec(5, 1))
 	bitmap := make([]byte, (params.SignedBlocksWindow+7)/8)
 
