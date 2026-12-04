@@ -242,7 +242,8 @@ among the bank keeper's blocked addresses (the snippet above;
 for the owner to move: on a chain that omits it, whatever anyone sends to the
 authority address becomes the owner's through an exec carrying a bank send. The admission and fee rules never
 treat an owner exec as infrastructure: it is refused before the pin and in
-restricted mode, and it pays the fee gates like any user transaction. The
+restricted mode (but for a reset of the pinned client's allowed relayers,
+below), and it pays the fee gates like any user transaction. The
 disabled modules stay disabled inside it.
 
 **The owner never recovers a client.** An exec carrying `MsgRecoverClient` is
@@ -297,8 +298,12 @@ terminal.
 its validator set is stale (section 6), on-chain recovery needs only relayer
 traffic, where governance is wired a client recovery carried by a proposal,
 and for a pinned client its creator locked to itself a reset of its allowed
-relayers (`MsgUpdateClientConfig`, by the creator or in a proposal); an owner
-exec is not admitted. A fix that needs new code is
+relayers (`MsgUpdateClientConfig`, by the creator, in a proposal, or in an
+owner exec that carries nothing but resets of the pinned client). That reset
+is the one owner exec restricted mode admits: a creator that locks the pinned
+client and stops relaying is what makes the validator set stale, and on a
+consumer without governance the owner is the only one left to undo it; the
+owner may set the list outside restricted mode anyway. A fix that needs new code is
 an off-chain coordinated halt or hard fork, not an on-chain upgrade, so
 restricted mode admits no upgrade and no parameter change (ibc-go's
 `MsgIBCSoftwareUpgrade` and `MsgUpdateParams` included), from the owner or from
@@ -386,7 +391,8 @@ can satisfy it with the consumer keeper or its own adapter. It has three modes
   `/ibc.core.channel.v2.MsgSendPacket`: restricted mode is for recovery, and
   value stays in. ibc-go's `MsgIBCSoftwareUpgrade` and every `MsgUpdateParams`
   are refused too. `MsgExec` is not unwrapped, so authz-wrapped IBC messages are
-  rejected too.
+  rejected too. An owner exec passes only when it carries nothing but
+  `MsgUpdateClientConfig` for the pinned provider client.
 - **Otherwise** the transaction passes through untouched.
 
 **Omitting it is silent, and it deletes two whole mechanisms.** `IsVSCStale` and

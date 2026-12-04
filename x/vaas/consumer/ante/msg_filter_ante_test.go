@@ -279,6 +279,46 @@ func TestMsgFilterDecoratorAdmitsOnlyIBCRelayerAndRecoveryTrafficWhenInDebt(t *t
 	}
 }
 
+// A relayer that created the pinned client can lock it to itself and stop
+// relaying, which puts the consumer in restricted mode; the owner can then
+// still reset the pinned client's allowed relayers, and nothing else: not
+// another client's, and not next to any other message.
+func TestMsgFilterDecoratorAdmitsTheOwnersPinnedClientConfigResetWhenRestricted(t *testing.T) {
+	authority := consumertypes.OwnerExecAuthority().String()
+	const pinned = "07-tendermint-0" // mockConsumerKeeper's pinned client
+	reset := func(clientID string) sdk.Msg {
+		return &clientv2types.MsgUpdateClientConfig{ClientId: clientID, Signer: authority}
+	}
+
+	for _, k := range []mockConsumerKeeper{
+		{providerClientFound: true, inDebt: true},
+		{providerClientFound: true, vscStale: true},
+	} {
+		nextCalled, err := runDecorator(t, k, []sdk.Msg{ownerExecCarrying(t, reset(pinned))})
+		require.NoError(t, err)
+		require.True(t, nextCalled)
+
+		nextCalled, err = runDecorator(t, k, []sdk.Msg{ownerExecCarrying(t, reset(pinned), reset(pinned))})
+		require.NoError(t, err)
+		require.True(t, nextCalled)
+
+		for name, exec := range map[string]sdk.Msg{
+			"another client":          ownerExecCarrying(t, reset("07-tendermint-7")),
+			"next to a client update": ownerExecCarrying(t, reset(pinned), &clienttypes.MsgUpdateClient{ClientId: pinned}),
+			"next to a params update": ownerExecCarrying(t, reset(pinned), &consumertypes.MsgUpdateParams{}),
+		} {
+			nextCalled, err := runDecorator(t, k, []sdk.Msg{exec})
+			require.True(t, errorsmod.IsOf(err, consumertypes.ErrConsumerInDebt), name)
+			require.False(t, nextCalled)
+		}
+	}
+
+	// Before the pin there is no pinned client to reset.
+	nextCalled, err := runDecorator(t, mockConsumerKeeper{providerClientFound: false}, []sdk.Msg{ownerExecCarrying(t, reset(pinned))})
+	require.Error(t, err)
+	require.False(t, nextCalled)
+}
+
 // Authz-wrapped IBC core txs are treated as non-IBC and rejected while the
 // consumer is in debt. Real relayers sign /ibc.core.* messages directly with
 // their own keys, so this path is not needed for VAAS liveness.
@@ -372,7 +412,8 @@ func TestMsgFilterDecoratorPrePinAllowsGov(t *testing.T) {
 
 // An owner exec carries the chain's authority, never infrastructure traffic:
 // it is refused before the pin and in restricted mode whatever it carries,
-// IBC messages included, and passes only in normal mode.
+// IBC messages included, and passes only in normal mode. The one exception,
+// a reset of the pinned client's allowed relayers, is tested below.
 func TestMsgFilterDecoratorAdmitsOwnerExecOnlyInNormalMode(t *testing.T) {
 	ibcUpdate := ownerExecCarrying(t, &clienttypes.MsgUpdateClient{})
 	params := ownerExecCarrying(t, &consumertypes.MsgUpdateParams{})

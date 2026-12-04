@@ -77,7 +77,8 @@ func isAllowedBootstrapTx(msgs []sdk.Msg) bool {
 }
 
 func (mfd MsgFilterDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bool, next sdk.AnteHandler) (newCtx sdk.Context, err error) {
-	if _, ok := mfd.ConsumerKeeper.GetProviderClientID(ctx); !ok {
+	pinnedClientID, ok := mfd.ConsumerKeeper.GetProviderClientID(ctx)
+	if !ok {
 		// Pre-pin: the chain has no synced validator set, so only what the
 		// bootstrap itself needs may pass. That is /ibc.* (the relayer setting
 		// up clients and counterparties; all IBC message types share the
@@ -112,7 +113,8 @@ func (mfd MsgFilterDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bo
 	//
 	// On-chain recovery needs nothing else: relayer traffic, and, where the
 	// app wires governance, a client recovery (MsgRecoverClient) carried by
-	// a proposal. An owner exec is not admitted at all: the owner never
+	// a proposal. An owner exec is admitted only to reset the pinned
+	// client's allowed relayers (isPinnedClientConfigExec): the owner never
 	// recovers a client (see OwnerExec), and a fix that needs new code is an
 	// off-chain coordinated halt or hard fork, not an on-chain upgrade, so
 	// no upgrade or parameter change is admitted, by the owner, by
@@ -130,7 +132,7 @@ func (mfd MsgFilterDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bo
 	// bound. The reference consumer app wires no governance, so there the
 	// allowance is inert.
 	if mfd.ConsumerKeeper.IsConsumerInDebt(ctx) || mfd.ConsumerKeeper.IsVSCStale(ctx) {
-		if isAllowedRestrictedTx(tx.GetMsgs()) {
+		if isAllowedRestrictedTx(tx.GetMsgs(), pinnedClientID) {
 			return next(ctx, tx, simulate)
 		}
 		return ctx, errorsmod.Wrap(
@@ -185,10 +187,11 @@ func msgTypeURLs(msgs ...sdk.Msg) map[string]bool {
 
 // isAllowedRestrictedTx reports whether every message in the tx may pass
 // restricted mode: the IBC relayer and client-recovery messages of
-// restrictedIBCMsgs, and governance; an owner exec never does. A gov v1
-// proposal passes only when the messages it carries pass these same rules; a
-// legacy content proposal, whose content cannot be judged, never does.
-func isAllowedRestrictedTx(msgs []sdk.Msg) bool {
+// restrictedIBCMsgs, governance, and an owner exec that only resets the
+// pinned client's allowed relayers. A gov v1 proposal passes only when the
+// messages it carries pass these same rules; a legacy content proposal,
+// whose content cannot be judged, never does.
+func isAllowedRestrictedTx(msgs []sdk.Msg, pinnedClientID string) bool {
 	legacyProposalURL := sdk.MsgTypeURL(&govv1beta1.MsgSubmitProposal{})
 	legacyContentURL := sdk.MsgTypeURL(&govv1.MsgExecLegacyContent{})
 	govParamsURL := sdk.MsgTypeURL(&govv1.MsgUpdateParams{})
@@ -196,6 +199,7 @@ func isAllowedRestrictedTx(msgs []sdk.Msg) bool {
 		url := sdk.MsgTypeURL(msg)
 		switch {
 		case restrictedIBCMsgs[url]:
+		case isPinnedClientConfigExec(msg, pinnedClientID):
 		case url == legacyProposalURL, url == legacyContentURL, url == govParamsURL:
 			return false
 		case strings.HasPrefix(url, "/cosmos.gov."):
@@ -204,10 +208,36 @@ func isAllowedRestrictedTx(msgs []sdk.Msg) bool {
 				continue
 			}
 			carried, err := proposal.GetMsgs()
-			if err != nil || !isAllowedRestrictedTx(carried) {
+			if err != nil || !isAllowedRestrictedTx(carried, pinnedClientID) {
 				return false
 			}
 		default:
+			return false
+		}
+	}
+	return true
+}
+
+// isPinnedClientConfigExec reports whether msg is an owner exec carrying only
+// MsgUpdateClientConfig for the pinned provider client: the one owner exec
+// restricted mode admits. The relayer that created the pinned client may
+// lock it to a list of allowed relayers and stop relaying; the consumer's
+// validator set then goes stale and restricted mode begins, and on a
+// consumer without governance the owner, acting as the chain's authority,
+// is the only one left who can clear the list. The owner may set that list
+// outside restricted mode anyway, so admitting it here grants no new power.
+func isPinnedClientConfigExec(msg sdk.Msg, pinnedClientID string) bool {
+	exec, ok := msg.(*consumertypes.MsgOwnerExec)
+	if !ok || pinnedClientID == "" {
+		return false
+	}
+	carried, err := exec.GetMsgs()
+	if err != nil || len(carried) == 0 {
+		return false
+	}
+	for _, inner := range carried {
+		config, ok := inner.(*clienttypesv2.MsgUpdateClientConfig)
+		if !ok || config.ClientId != pinnedClientID {
 			return false
 		}
 	}

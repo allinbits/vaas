@@ -155,8 +155,9 @@ through the pause ([consumer-downtime.md](consumer-downtime.md) section 9).
 The relayer that created the pinned client holds its creator key, with which
 ibc-go lets it restrict the client to a list of allowed relayers
 (`MsgUpdateClientConfig`); the owner clears or resets that list with an owner
-exec carrying `MsgUpdateClientConfig` signed by the consumer module account.
-Restricted mode admits no upgrade or parameter change either: a fix that needs
+exec carrying `MsgUpdateClientConfig` signed by the consumer module account,
+in restricted mode too, since a lock that stops relaying is what makes the
+validator set stale. Restricted mode admits no upgrade or parameter change: a fix that needs
 new code is an off-chain coordinated halt or hard fork. VSC delivery starts at the first epoch boundary after the
 provider-side declaration. In localnet and e2e the relayer is the `ts-relayer`
 and the declarations are scripted; see
