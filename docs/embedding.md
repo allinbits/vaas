@@ -236,7 +236,11 @@ of a chain it runs, which would then sign the validator-set packets that set
 the consumer's validators and the transfers that mint photon vouchers. The
 consumer's security would rest on one key instead of the provider's
 validators. A dead provider client is revived by a coordinated hard fork of the
-consumer by those validators instead. A live consumer keeps its client fresh
+consumer by those validators instead. Nor does the owner hand the consumer
+module account on: an authz or feegrant message is refused, since an authz
+grant would let its grantee act as that account outside an owner exec and past
+these refusals, and a fee allowance would let another account pay its fees
+from it. A live consumer keeps its client fresh
 with every VSC packet; the case to plan for is a long pause, when no packet
 flows and the client must be updated on its own
 ([consumer-downtime.md](consumer-downtime.md) section 9). The owner's other

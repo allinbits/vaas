@@ -28,7 +28,8 @@ parameters. Only the owner the provider seeded into the consumer params may
 submit it; every message in the file must name that account as its signer
 ("query vaasconsumer owner-authority" prints it), and the messages execute in
 order, all or nothing. A client recovery (MsgRecoverClient) is refused: it
-could substitute a client of another chain for the provider client.
+could substitute a client of another chain for the provider client. So are
+authz and feegrant messages: the account's authority cannot be granted on.
 
 The file holds the messages proto-JSON encoded, like a governance proposal's:
 

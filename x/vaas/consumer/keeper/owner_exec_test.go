@@ -220,6 +220,25 @@ func TestOwnerExecRefusesAClientRecovery(t *testing.T) {
 	require.Empty(t, f.router.executed)
 }
 
+// The owner cannot hand the consumer module account on: an authz grant from
+// it would let the grantee act as it outside an owner exec and past its
+// refusals, and revocations go with the rest of the module.
+func TestOwnerExecRefusesAuthzGrants(t *testing.T) {
+	f := newOwnerExecFixture(t)
+	owner := sdk.MustAccAddressFromBech32(pinOwner)
+
+	grant, err := authz.NewMsgGrant(types.OwnerExecAuthority(), owner, authz.NewGenericAuthorization(sdk.MsgTypeURL(&clienttypes.MsgRecoverClient{})), nil)
+	require.NoError(t, err)
+	revoke := authz.NewMsgRevoke(types.OwnerExecAuthority(), owner, sdk.MsgTypeURL(&clienttypes.MsgRecoverClient{}))
+
+	for _, msg := range []sdk.Msg{grant, &revoke} {
+		_, err := f.srv.OwnerExec(f.ctx, ownerExecOf(t, pinOwner, clientParamsUpdate(types.OwnerExecAuthority()), msg))
+		require.ErrorIs(t, err, types.ErrInvalidOwnerExec)
+		require.ErrorContains(t, err, "cannot grant the consumer module account's authority")
+	}
+	require.Empty(t, f.router.executed)
+}
+
 // The pin's coherence rule holds after every exec: one that leaves the
 // pinned provider client tracking another chain id is refused as a whole.
 func TestOwnerExecRefusesLeavingTheProviderClientOnAnotherChain(t *testing.T) {
