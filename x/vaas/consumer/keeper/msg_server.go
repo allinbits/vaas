@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"strings"
 
 	abci "github.com/cometbft/cometbft/abci/types"
 
@@ -186,6 +187,11 @@ func (k msgServer) isConsumerOwner(ctx sdk.Context, signer string) bool {
 // client that only lapses while its consumer is paused is avoided by
 // updating it during the pause (docs/consumer-downtime.md).
 //
+// Nor does the owner hand the account on: an authz or feegrant message is
+// refused, since an authz grant would let its grantee act as the consumer
+// module account outside an owner exec and past its refusals, and a fee
+// allowance would let another account pay its fees from it.
+//
 // Execution is all or nothing: the transaction fails on the first message
 // that is refused or fails, and the events of the executed messages are
 // emitted with the index of the message they came from.
@@ -219,6 +225,10 @@ func (k msgServer) OwnerExec(goCtx context.Context, msg *types.MsgOwnerExec) (*t
 		if carriesMessages(inner) {
 			return nil, errorsmod.Wrapf(types.ErrInvalidOwnerExec,
 				"message %d (%s) carries messages of its own; an owner exec executes its messages directly", i, typeURL)
+		}
+		if delegatesTheAuthority(typeURL) {
+			return nil, errorsmod.Wrapf(types.ErrInvalidOwnerExec,
+				"message %d (%s): the owner cannot grant the consumer module account's authority or a fee allowance from it", i, typeURL)
 		}
 	}
 
@@ -276,6 +286,22 @@ func carriesMessages(msg sdk.Msg) bool {
 		return true
 	case interface{ GetMessages() ([]sdk.Msg, error) }:
 		return true
+	}
+	return false
+}
+
+// delegatingModules are the type URL prefixes of the modules through which
+// the consumer module account could hand its authority or its balance to
+// another account.
+var delegatingModules = []string{"/cosmos.authz.", "/cosmos.feegrant."}
+
+// delegatesTheAuthority reports whether a message of typeURL belongs to one
+// of the delegatingModules.
+func delegatesTheAuthority(typeURL string) bool {
+	for _, prefix := range delegatingModules {
+		if strings.HasPrefix(typeURL, prefix) {
+			return true
+		}
 	}
 	return false
 }
