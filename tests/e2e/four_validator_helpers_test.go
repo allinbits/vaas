@@ -140,7 +140,7 @@ func (s *baseTestSuite) pendingSlashesOf(consumerID, consAddr string) (int, erro
 
 // mustPendingSlashesOf is pendingSlashesOf for an assertion: a failed query
 // fails the test instead of reading as no accusation.
-func (s *baseTestSuite) mustPendingSlashesOf(consumerID, consAddr string) int { //nolint:unparam // the suites drive one consumer; the helper stays generic
+func (s *baseTestSuite) mustPendingSlashesOf(consumerID, consAddr string) int {
 	n, err := s.pendingSlashesOf(consumerID, consAddr)
 	s.Require().NoError(err, "failed to query the pending downtime slashes")
 	return n

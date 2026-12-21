@@ -443,7 +443,7 @@ func (s *baseTestSuite) mustUnjail(key, valoper string) {
 }
 
 // removalProposalJSON builds a MsgRemoveConsumer gov proposal body.
-func (s *baseTestSuite) removalProposalJSON(consumerID, title string) string { //nolint:unparam // the suites drive one consumer; the helper stays generic
+func (s *baseTestSuite) removalProposalJSON(consumerID, title string) string {
 	govAddr := s.queryGovAuthority()
 	return fmt.Sprintf(`{
   "messages": [{
