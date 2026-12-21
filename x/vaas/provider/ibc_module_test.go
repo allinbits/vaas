@@ -10,6 +10,7 @@ import (
 
 	ibcclienttypes "github.com/cosmos/ibc-go/v10/modules/core/02-client/types"
 	channeltypesv2 "github.com/cosmos/ibc-go/v10/modules/core/04-channel/v2/types"
+	host "github.com/cosmos/ibc-go/v10/modules/core/24-host"
 	ibctmtypes "github.com/cosmos/ibc-go/v10/modules/light-clients/07-tendermint"
 
 	"cosmossdk.io/collections"
@@ -165,18 +166,23 @@ func newEvidenceFixture(t *testing.T) (evidenceFixture, *gomock.Controller) {
 	// The client store holds a consensus state at exactly the window end, so
 	// the real anchor resolution lands the window at windowEndTime, and one
 	// below the window start (93), so the window's whole span lies inside the
-	// states the client retains. The client state tracks the consumer's chain.
+	// states the client retains. Each is stored under its consensus-state key
+	// and its iteration key, as the 07-tendermint light client writes them,
+	// since the anchoring reads them through ibc-go's store helpers. The
+	// client state tracks the consumer's chain.
 	storeProvider := ibcclienttypes.NewStoreProvider(runtime.NewKVStoreService(keeperParams.StoreKey))
 	clientStore := storeProvider.ClientStore(ctx, declaredClientID)
 	belowWindowStartHeight := ibcclienttypes.NewHeight(0, 90)
 	windowEndHeight := ibcclienttypes.NewHeight(0, 100)
-	ibctmtypes.SetIterationKey(clientStore, belowWindowStartHeight)
-	ibctmtypes.SetIterationKey(clientStore, windowEndHeight)
+	for height, stamp := range map[ibcclienttypes.Height]time.Time{
+		belowWindowStartHeight: windowEndTime.Add(-time.Minute),
+		windowEndHeight:        windowEndTime,
+	} {
+		clientStore.Set(host.ConsensusStateKey(height),
+			ibcclienttypes.MustMarshalConsensusState(keeperParams.Cdc, &ibctmtypes.ConsensusState{Timestamp: stamp}))
+		ibctmtypes.SetIterationKey(clientStore, height)
+	}
 	mocks.MockClientKeeper.EXPECT().GetStoreProvider().Return(storeProvider).AnyTimes()
-	mocks.MockClientKeeper.EXPECT().GetClientConsensusState(gomock.Any(), declaredClientID, belowWindowStartHeight).
-		Return(&ibctmtypes.ConsensusState{Timestamp: windowEndTime.Add(-time.Minute)}, true).AnyTimes()
-	mocks.MockClientKeeper.EXPECT().GetClientConsensusState(gomock.Any(), declaredClientID, windowEndHeight).
-		Return(&ibctmtypes.ConsensusState{Timestamp: windowEndTime}, true).AnyTimes()
 	mocks.MockClientKeeper.EXPECT().GetClientState(gomock.Any(), declaredClientID).
 		Return(&ibctmtypes.ClientState{ChainId: "consumer-chain", TrustingPeriod: 365 * 24 * time.Hour}, true).AnyTimes()
 	providerKeeper.SetEpochShareRecord(ctx, consumerID, windowEndTime, math.NewInt(1000))

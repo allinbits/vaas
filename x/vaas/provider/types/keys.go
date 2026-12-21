@@ -68,5 +68,11 @@ var (
 	HeldUnbondingOpsPrefix                 = collections.NewPrefix(42)
 	PendingEquivocationJailsPrefix         = collections.NewPrefix(46)
 	ConsumersRemovedByGovernancePrefix     = collections.NewPrefix(47)
-	ParametersPrefix                       = collections.NewPrefix(0xFF)
+	// LiveConsumerIdsPrefix holds the set of consumer ids whose phase is not
+	// DELETED, the ids every per-block and per-epoch walk visits.
+	LiveConsumerIdsPrefix = collections.NewPrefix(51)
+	// LaunchedConsumerIdsPrefix holds the set of consumer ids whose phase is
+	// LAUNCHED, the ids the per-block and per-epoch paths serve.
+	LaunchedConsumerIdsPrefix = collections.NewPrefix(52)
+	ParametersPrefix          = collections.NewPrefix(0xFF)
 )

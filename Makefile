@@ -149,7 +149,8 @@ provider-start: build-apps
 	@./scripts/add-relayer-key.sh ./build/provider $(provider_home)
 	$(providerd) genesis add-genesis-account relayer 1000000000uatone
 	@./scripts/add-owner-key.sh ./build/provider $(provider_home)
-	$(providerd) genesis add-genesis-account owner 100000000uatone
+	# The owner also pays the consumer registration fee (100 PHOTON by default)
+	$(providerd) genesis add-genesis-account owner 100000000uatone,10000000000uphoton
 	$(providerd) genesis gentx val 1000000000uatone
 	$(providerd) genesis collect-gentxs
 

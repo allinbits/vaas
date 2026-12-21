@@ -67,6 +67,10 @@ func NewInMemKeeperParams(tb testing.TB) InMemKeeperParams {
 
 	registry := codectypes.NewInterfaceRegistry()
 	cryptocodec.RegisterInterfaces(registry)
+	// The provider decodes tendermint consensus states straight from the IBC
+	// client store through this codec (windowEndTimestamp), so tests that seed
+	// real consensus states need the 07-tendermint types on the registry.
+	ibctmtypes.RegisterInterfaces(registry)
 	// Gov proposals carry their messages as Any; unpacking a stored
 	// MsgRemoveConsumer needs the provider's msg types on the registry.
 	providertypes.RegisterInterfaces(registry)
@@ -226,7 +230,12 @@ func GetProviderKeeperAndCtx(t *testing.T, params InMemKeeperParams) (
 	mocks := NewMockedKeepers(ctrl)
 	providerKeeper := NewInMemProviderKeeper(params, mocks)
 	mocks.GovKeeper = NewInMemGovKeeper(t, params)
-	providerKeeper.SetParams(params.Ctx, providertypes.DefaultParams())
+	// The registration fee starts at zero here, so a test that creates a
+	// consumer expects no bank call unless it is about the fee, in which case
+	// it sets one.
+	providerParams := providertypes.DefaultParams()
+	providerParams.ConsumerRegistrationFee = sdk.NewInt64Coin(providertypes.DefaultFeesPerBlockDenom, 0)
+	providerKeeper.SetParams(params.Ctx, providerParams)
 
 	return providerKeeper, params.Ctx, ctrl, mocks
 }
