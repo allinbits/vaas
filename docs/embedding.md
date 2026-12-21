@@ -22,12 +22,12 @@ be run and tested end to end. Read them as worked examples:
   diff your own app against.
 - **[`app/consumer/app.go`](../app/consumer/app.go) is deliberately reduced.**
   Most visibly it wires **no governance module at all** -- no `govkeeper`, no
-  `gov.NewAppModule`, no gov store key, no gov entry in any module ordering. It
-  imports `govtypes` for one purpose: to derive the authority address string.
-  That is a legitimate choice for a demo chain, and it is exactly why
-  `MsgRecoverClient` is unusable there (see
-  [Governance as the IBC client authority](#4-governance-as-the-ibc-client-authority)).
-  A real consumer chain must not copy that shape.
+  `gov.NewAppModule`, no gov store key, no gov entry in any module ordering.
+  Its authority is the VAAS consumer module account instead, which the
+  consumer's owner acts as through `MsgOwnerExec` (see
+  [The chain's authority](#4-the-chains-authority)). That is a legitimate
+  choice for a chain run by its owner; a consumer with a community of its own
+  wires governance and names it instead.
 
 Both apps also assert `ibctesting.TestingApp` conformance in production code,
 which pulls `ibc-go`'s testing package into the binary. Drop that assertion in a
@@ -175,48 +175,120 @@ and they run against that copy: a never-assigned zero keeper nil-dereferences on
 the first hook, and a copy of a constructed keeper shares the store but misses
 whatever is set on the original afterwards, `SetGovKeeper` included (section 12).
 
-## 4. Governance as the IBC client authority
+## 4. The chain's authority
 
 ```go
+consumerAuthority := ibcconsumertypes.OwnerExecAuthority().String()
+
 app.IBCKeeper = ibckeeper.NewKeeper(
     appCodec,
     runtime.NewKVStoreService(keys[ibcexported.StoreKey]),
     app.GetSubspace(ibcexported.ModuleName),
     app.UpgradeKeeper,
-    authtypes.NewModuleAddress(govtypes.ModuleName).String(),
+    consumerAuthority,
 )
+// ...every other keeper's authority likewise...
+app.ConsumerKeeper.SetMessageRouter(app.MsgServiceRouter())
 ```
 
-Passing the gov module address is only half the job: **a real chain must also
-wire `x/gov` itself**, so that something can actually execute a message signed
-by that address.
+Every keeper takes an `authority`: the one account whose signature its
+authority-gated messages accept. **It must be an account something on the chain
+can act as.** A module address has no private key, so a message signed by it
+only ever comes from a module that executes messages on its behalf: `x/gov`
+for the gov module account, after a passed proposal, or the VAAS consumer
+module for its own account, on its owner's say-so.
 
 **Why VAAS cares.** The only way to replace a dead IBC client on either side is
-ibc-go's governance client recovery, `MsgRecoverClient`, which substitutes the
-client state under the same client id so the consumer's pin and the provider's
-latch both survive it (see [security-model.md](security-model.md)). VAAS routes
+ibc-go's client recovery, `MsgRecoverClient`, which substitutes the client
+state under the same client id so the consumer's pin and the provider's latch
+both survive it (see [security-model.md](security-model.md)). VAAS routes
 operators to it explicitly: `ResumeConsumerChain` pre-flights the client and, if
 it is expired or frozen, fails the resume with instructions to bundle
-`MsgRecoverClient` into the same governance proposal.
+`MsgRecoverClient` into the same governance proposal. `MsgIBCSoftwareUpgrade`,
+`MsgSoftwareUpgrade` and every module's `MsgUpdateParams` are gated the same
+way. ibc-go's `RecoverClient` handler compares `msg.Signer` against the keeper's
+authority and rejects anything else with `ErrUnauthorized`; an authority no one
+can act as makes an expired provider client on the consumer side permanent.
+The reference consumer makes it so on purpose (below): its owner may not
+recover a client, and a dead provider client takes a coordinated hard fork.
 
-**Omitting governance is silent until recovery is needed, and then terminal.**
-ibc-go's `RecoverClient` handler compares `msg.Signer` against the keeper's
-authority and rejects anything else with `ErrUnauthorized`. That authority is a
-module address with no private key, so the only thing that can produce such a
-message is a passed governance proposal. With no gov module there is no
-`MsgSubmitProposal` route, no proposal, and no recovery: an expired provider
-client on the consumer side is permanent. `MsgIBCSoftwareUpgrade` is gated the
-same way.
+The reference consumer names the consumer module account, and wires
+x/consensus so the block parameters are among what that account governs. Its
+owner (the account that registered the consumer on the provider, which the
+provider seeds into the consumer params) acts as it through `MsgOwnerExec`:
+the owner submits the messages, each signed by the consumer module account,
+and the consumer module executes them in order through the app's message
+router, all or nothing. Nothing else is impersonated: a carried message signed
+by any other account, the gov module's included, is refused, so the owner
+holds exactly the authorities the app grants the consumer module and no more.
+The consumer module account is a blocked address in the bank keeper, so no
+funds can reach it for the owner to move. The admission and fee rules never
+treat an owner exec as infrastructure: it is refused before the pin and in
+restricted mode, and it pays the fee gates like any user transaction. The
+disabled modules stay disabled inside it.
 
-This is the concrete reason the reference consumer app cannot be used as a
-template here. Note also that the consumer's message filter deliberately allows
-`/cosmos.gov.*` while a consumer is restricted, precisely so governance can
-recover the chain -- an allowance that does nothing if there is no gov module to
-route those messages to.
+**The owner never recovers a client.** An exec carrying `MsgRecoverClient` is
+refused outright, and so is one carrying any message that dispatches messages
+of its own (authz's `MsgExec`, a governance proposal), which could hide one. A recovery substitutes another client's state, and ibc-go
+does not compare the chain the substitute tracks (`IsMatchingClientState`
+blanks the chain id): on the provider client, the owner could swap in a client
+of a chain it runs, which would then sign the validator-set packets that set
+the consumer's validators and the transfers that mint photon vouchers. The
+consumer's security would rest on one key instead of the provider's
+validators. A dead provider client is revived by a coordinated hard fork of the
+consumer by those validators instead. Nor does the owner hand the consumer
+module account on: an authz or feegrant message is refused, since an authz
+grant would let its grantee act as that account outside an owner exec and past
+these refusals, and a fee allowance would let another account pay its fees
+from it. A live consumer keeps its client fresh
+with every VSC packet; the case to plan for is a long pause, when no packet
+flows and the client must be updated on its own
+([consumer-downtime.md](consumer-downtime.md) section 9). The owner's other
+powers are not of that kind: a parameter change is the chain's own policy, and
+a scheduled upgrade can halt the chain at its height but take nothing over,
+since validators may skip it (`--unsafe-skip-upgrades`). `query vaasconsumer owner-authority` prints the account to
+sign with and the owner that may submit, both as the provider seeded it and
+under the consumer's own prefix (`local_owner`), the address to fund the owner
+by on the consumer.
 
-A consumer chain that does not want `x/gov` must pass an authority it can
-actually act as. Passing the conventional gov address and wiring no gov module
-is the one combination that looks correct and cannot work.
+An exec is refused if it leaves either of two states behind: the pinned
+provider client tracking a chain id other than the provider's, which nothing
+could move back (the pin's coherence rule holds after every exec); or an
+`owner_address` nobody can sign as,
+empty, undecodable or the consumer module account itself, which would leave
+the chain with no authority for good.
+
+The owner hands the consumer over with the same message: the consumer's
+`owner_address` is a consumer param, carried in a `MsgUpdateParams`, and it is
+seeded once by the provider, so a change of owner on the provider
+(`MsgUpdateConsumer`) does not reach the consumer by itself. **A
+`MsgUpdateParams` carries the full parameter set**, not a diff: every field it
+leaves out is reset (`photon_fees_enabled` to off, `owner_address` to empty,
+which the exec then refuses), and only the two provider-owned downtime fields
+are kept from the store. Read the current set back first with
+`consumerd query vaasconsumer params -o json` and edit it.
+
+**A consumer with a community of its own wires `x/gov` and names the gov module
+account instead.** The owner then holds nothing after the pin, and a client
+recovery is the community's decision, voted like any proposal. Passing the
+conventional gov address and wiring no gov module is the one combination that
+looks correct and cannot work: it is silent until recovery is needed, and then
+terminal.
+
+**What restricted mode leaves the authority.** While a consumer is in debt or
+its validator set is stale (section 6), on-chain recovery needs only relayer
+traffic and, where governance is wired, a client recovery carried by a
+proposal; an owner exec is not admitted. A fix that needs new code is
+an off-chain coordinated halt or hard fork, not an on-chain upgrade, so
+restricted mode admits no upgrade and no parameter change (ibc-go's
+`MsgIBCSoftwareUpgrade` and `MsgUpdateParams` included), from the owner or from
+governance: a gov v1 proposal passes only when every message it carries would
+pass on its own, and a legacy content proposal (gov v1beta1
+`MsgSubmitProposal`, or `MsgExecLegacyContent`) is refused, since its content
+cannot be judged. Votes and deposits stay admitted. On a gov-wired consumer, a
+proposal submitted before restricted mode began still executes in `EndBlock`
+when its voting period ends, outside the ante, and restricted mode cannot bound
+it.
 
 ## 5. `x/evidence` on the provider
 
@@ -279,14 +351,20 @@ can satisfy it with the consumer keeper or its own adapter. It has three modes
 - **Before the provider client is pinned**, only `/ibc.`-prefixed messages,
   `/cosmos.gov.` messages, and the pin itself (`MsgSetProviderClient`) are
   admitted -- the chain can be wired up and pinned, and nothing else.
-- **While the consumer is in debt or its validator set is stale**, only
-  `/ibc.core.` and `/cosmos.gov.` messages are admitted, rejected otherwise with
-  `ErrConsumerInDebt`. Note the narrower `/ibc.core.` prefix: ICS-20 v1
-  `MsgTransfer` is blocked in this mode, and so is the one `/ibc.core.`
-  message a user originates, an ICS-20 v2 transfer riding
+- **While the consumer is in debt or its validator set is stale**, only IBC
+  relayer and client-recovery messages and `/cosmos.gov.` messages are admitted,
+  rejected otherwise with `ErrConsumerInDebt`; a governance proposal passes only
+  when every message it carries would, and a legacy content proposal never does
+  (section 4). The IBC messages are an explicit list of ibc-go v10 core
+  messages, not a prefix: client creation, update (misbehaviour included),
+  upgrade and recovery, the IBC v1 connection and channel handshakes (minus a
+  channel close initiated here) and packet messages, and the IBC v2 counterparty
+  registration and packet messages. ICS-20 v1 `MsgTransfer` is blocked in this
+  mode, and so is the raw ICS-20 v2 transfer riding
   `/ibc.core.channel.v2.MsgSendPacket`: restricted mode is for recovery, and
-  value stays in. `MsgExec` is not unwrapped, so authz-wrapped IBC messages
-  are rejected too.
+  value stays in. ibc-go's `MsgIBCSoftwareUpgrade` and every `MsgUpdateParams`
+  are refused too. `MsgExec` is not unwrapped, so authz-wrapped IBC messages are
+  rejected too.
 - **Otherwise** the transaction passes through untouched.
 
 **Omitting it is silent, and it deletes two whole mechanisms.** `IsVSCStale` and
@@ -526,7 +604,7 @@ without.
 | `AppendSendRestriction(FeePoolSendRestriction())` | silent, user-triggerable | unattributable fee-pool balance |
 | `ProviderKeeper.Hooks()` on staking | silent | duplicate consumer consensus addresses; orphaned key assignments and stranded downtime/fee bookkeeping after rotation or removal; no immediate post-rotation snapshot; accused stake unbonds unheld while an equivocation punishment waits |
 | `ProviderKeeper.SetGovKeeper(...)` | **panic at the first block** | "provider module: no gov keeper wired" |
-| Governance wired *and* set as IBC client authority | silent until recovery is needed, then terminal | `MsgRecoverClient` unreachable; a dead client is permanent |
+| An authority the chain can act as: `x/gov` wired and named, or the consumer module account named with `ConsumerKeeper.SetMessageRouter` | silent until the authority is needed, then terminal | no parameter change, upgrade or (with `x/gov`) client recovery can ever pass; without the router, every `MsgOwnerExec` fails with "the app wires no message router" |
 | `x/evidence` on the provider | silent | provider-native double-signs unpunished |
 | `consumerante.NewMsgFilterDecorator` | silent | safe mode and debt gating cease to exist |
 | `consumerante.NewPhotonFeeDecorator` | silent | the photon-only fee policy ceases to exist; any denom pays |
