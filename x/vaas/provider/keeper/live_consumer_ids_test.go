@@ -19,8 +19,8 @@ import (
 
 // TestLiveConsumerIdsFollowTheLifecycle: a consumer joins the live set when
 // it is created, stays in it through initialization, launch, pause and stop,
-// and leaves it when it is deleted; the full id range keeps the deleted id
-// for the export.
+// and leaves it when it is deleted; it is in the launched set exactly while
+// it is launched; the full id range keeps the deleted id for the export.
 func TestLiveConsumerIdsFollowTheLifecycle(t *testing.T) {
 	k, ctx, ctrl, mocks := testkeeper.GetProviderKeeperAndCtx(t, testkeeper.NewInMemKeeperParams(t))
 	defer ctrl.Finish()
@@ -40,6 +40,7 @@ func TestLiveConsumerIdsFollowTheLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	consumerId := resp.ConsumerId
 	require.Equal(t, []uint64{consumerId}, k.GetLiveConsumerIds(ctx))
+	require.Empty(t, k.GetAllLaunchedConsumerIds(ctx))
 
 	for _, phase := range []providertypes.ConsumerPhase{
 		providertypes.CONSUMER_PHASE_INITIALIZED,
@@ -50,6 +51,11 @@ func TestLiveConsumerIdsFollowTheLifecycle(t *testing.T) {
 	} {
 		k.SetConsumerPhase(ctx, consumerId, phase)
 		require.Equal(t, []uint64{consumerId}, k.GetLiveConsumerIds(ctx), "phase %s", phase)
+		if phase == providertypes.CONSUMER_PHASE_LAUNCHED {
+			require.Equal(t, []uint64{consumerId}, k.GetAllLaunchedConsumerIds(ctx), "phase %s", phase)
+		} else {
+			require.Empty(t, k.GetAllLaunchedConsumerIds(ctx), "phase %s", phase)
+		}
 	}
 
 	// The deletion sweeps the fee pool, which reads the pool's balance.
@@ -58,6 +64,7 @@ func TestLiveConsumerIdsFollowTheLifecycle(t *testing.T) {
 
 	require.Equal(t, providertypes.CONSUMER_PHASE_DELETED, k.GetConsumerPhase(ctx, consumerId))
 	require.Empty(t, k.GetLiveConsumerIds(ctx))
+	require.Empty(t, k.GetAllLaunchedConsumerIds(ctx))
 	require.Equal(t, []uint64{consumerId}, k.GetAllConsumerIds(ctx))
 }
 
@@ -75,7 +82,6 @@ func TestLiveConsumerWalksCostNothingForDeletedConsumers(t *testing.T) {
 		walk func(k providerkeeper.Keeper, ctx sdk.Context)
 	}{
 		{"GetAllLaunchedConsumerIds", func(k providerkeeper.Keeper, ctx sdk.Context) { k.GetAllLaunchedConsumerIds(ctx) }},
-		{"GetAllActiveConsumerIds", func(k providerkeeper.Keeper, ctx sdk.Context) { k.GetAllActiveConsumerIds(ctx) }},
 		{"IsConsumerConsAddrInUse", func(k providerkeeper.Keeper, ctx sdk.Context) { k.IsConsumerConsAddrInUse(ctx, consAddr) }},
 		{"IsConsumerConsAddrHeldByAnother", func(k providerkeeper.Keeper, ctx sdk.Context) {
 			k.IsConsumerConsAddrHeldByAnother(ctx, consAddr, providerAddr)
@@ -121,6 +127,50 @@ func TestLiveConsumerWalksCostNothingForDeletedConsumers(t *testing.T) {
 			require.Equal(t, sparseGas, gasOf(dense, denseCtx, w.walk))
 		})
 	}
+}
+
+// TestLaunchedConsumerWalkCostsNothingForUnlaunchedConsumers: the per-block
+// and per-epoch paths walk the launched consumers alone. A thousand consumers
+// created between two launched ones and left registered, initialized, paused
+// or stopped add no store reads to that walk: it consumes exactly the gas it
+// consumes on a provider that only ever created the two launched consumers.
+func TestLaunchedConsumerWalkCostsNothingForUnlaunchedConsumers(t *testing.T) {
+	unlaunched := []providertypes.ConsumerPhase{
+		providertypes.CONSUMER_PHASE_REGISTERED,
+		providertypes.CONSUMER_PHASE_INITIALIZED,
+		providertypes.CONSUMER_PHASE_PAUSED,
+		providertypes.CONSUMER_PHASE_STOPPED,
+	}
+	seed := func(t *testing.T, others int) (providerkeeper.Keeper, sdk.Context) {
+		t.Helper()
+		k, ctx, ctrl, _ := testkeeper.GetProviderKeeperAndCtx(t, testkeeper.NewInMemKeeperParams(t))
+		t.Cleanup(ctrl.Finish)
+		launch := func() {
+			id := k.FetchAndIncrementConsumerId(ctx)
+			k.SetConsumerPhase(ctx, id, providertypes.CONSUMER_PHASE_LAUNCHED)
+		}
+		launch()
+		for i := 0; i < others; i++ {
+			id := k.FetchAndIncrementConsumerId(ctx)
+			k.SetConsumerPhase(ctx, id, unlaunched[i%len(unlaunched)])
+		}
+		launch()
+		return k, ctx
+	}
+	gasOf := func(k providerkeeper.Keeper, ctx sdk.Context) storetypes.Gas {
+		ctx = ctx.WithGasMeter(storetypes.NewInfiniteGasMeter())
+		k.GetAllLaunchedConsumerIds(ctx)
+		return ctx.GasMeter().GasConsumed()
+	}
+
+	sparse, sparseCtx := seed(t, 0)
+	dense, denseCtx := seed(t, 1000)
+	require.Len(t, dense.GetLiveConsumerIds(denseCtx), 1002)
+	require.Equal(t, []uint64{0, 1001}, dense.GetAllLaunchedConsumerIds(denseCtx))
+
+	sparseGas := gasOf(sparse, sparseCtx)
+	require.Positive(t, sparseGas)
+	require.Equal(t, sparseGas, gasOf(dense, denseCtx))
 }
 
 // TestInitGenesisRebuildsLiveConsumerIds: the live set is not exported. The

@@ -75,12 +75,17 @@ type Keeper struct {
 	ConsumerInitParams   collections.Map[uint64, types.ConsumerInitializationParameters]
 	ConsumerPhase        collections.Map[uint64, uint32]
 	// LiveConsumerIds is the set of consumer ids whose phase is not DELETED:
-	// the ids the per-block sweeps, the epoch paths and the key-assignment
-	// collision checks walk, so a deleted consumer costs them nothing.
-	// SetConsumerPhase maintains it, which covers creation, deletion and the
-	// genesis import alike; it is derived from ConsumerPhase and not exported
-	// (ExportGenesis walks every id ever created, deleted ones included).
+	// the ids the key-assignment collision checks and the key-rotation
+	// migration walk, so a deleted consumer costs them nothing.
+	// LaunchedConsumerIds is the set of consumer ids whose phase is LAUNCHED:
+	// the ids the per-block sweeps and the epoch paths walk, so a consumer
+	// that was registered and never launched costs them nothing either.
+	// SetConsumerPhase maintains both, which covers creation, launch, pause,
+	// stop, deletion and the genesis import alike; they are derived from
+	// ConsumerPhase and not exported (ExportGenesis walks every id ever
+	// created, deleted ones included).
 	LiveConsumerIds               collections.KeySet[uint64]
+	LaunchedConsumerIds           collections.KeySet[uint64]
 	ConsumerDebt                  collections.Map[uint64, bool]
 	ConsumerFeesPerBlockOverride  collections.Map[uint64, math.Int]
 	EquivocationEvidenceMinHeight collections.Map[uint64, uint64]
@@ -322,6 +327,7 @@ func NewKeeper(
 		ConsumerInitParams:               collections.NewMap(sb, types.ConsumerIdToInitializationParamsPrefix, "consumer_init_params", collections.Uint64Key, codec.CollValue[types.ConsumerInitializationParameters](cdc)),
 		ConsumerPhase:                    collections.NewMap(sb, types.ConsumerIdToPhasePrefix, "consumer_phase", collections.Uint64Key, collections.Uint32Value),
 		LiveConsumerIds:                  collections.NewKeySet(sb, types.LiveConsumerIdsPrefix, "live_consumer_ids", collections.Uint64Key),
+		LaunchedConsumerIds:              collections.NewKeySet(sb, types.LaunchedConsumerIdsPrefix, "launched_consumer_ids", collections.Uint64Key),
 		ConsumerDebt:                     collections.NewMap(sb, types.ConsumerIdToDebtPrefix, "consumer_debt", collections.Uint64Key, collections.BoolValue),
 		ConsumerFeesPerBlockOverride:     collections.NewMap(sb, types.ConsumerIdToFeesPerBlockOverridePrefix, "consumer_fees_per_block_override", collections.Uint64Key, sdk.IntValue),
 		EquivocationEvidenceMinHeight:    collections.NewMap(sb, types.EquivocationEvidenceMinHeightPrefix, "equivocation_evidence_min_height", collections.Uint64Key, collections.Uint64Value),
@@ -655,41 +661,30 @@ func (k Keeper) GetAllConsumerIds(ctx context.Context) []uint64 {
 // and fee bookkeeping all survive a pause (which can be resumed) and a stop
 // (until removal completes), and only DeleteConsumerChain clears them.
 func (k Keeper) GetLiveConsumerIds(ctx context.Context) []uint64 {
-	iter, err := k.LiveConsumerIds.Iterate(ctx, nil)
+	return consumerIdsIn(ctx, k.LiveConsumerIds, "live")
+}
+
+// consumerIdsIn returns the ids in one of the consumer id sets, in
+// increasing order.
+func consumerIdsIn(ctx context.Context, set collections.KeySet[uint64], name string) []uint64 {
+	iter, err := set.Iterate(ctx, nil)
 	if err != nil {
-		panic(fmt.Errorf("failed to iterate live consumer ids: %w", err))
+		panic(fmt.Errorf("failed to iterate %s consumer ids: %w", name, err))
 	}
 	defer iter.Close()
 
 	consumerIds, err := iter.Keys()
 	if err != nil {
-		panic(fmt.Errorf("failed to read live consumer ids: %w", err))
+		panic(fmt.Errorf("failed to read %s consumer ids: %w", name, err))
 	}
 	return consumerIds
 }
 
-// GetAllActiveConsumerIds returns all the consumer ids of chains that are registered, initialized, launched, or paused
-func (k Keeper) GetAllActiveConsumerIds(ctx context.Context) []uint64 {
-	consumerIds := []uint64{}
-	for _, consumerId := range k.GetLiveConsumerIds(ctx) {
-		if !k.IsConsumerActive(ctx, consumerId) {
-			continue
-		}
-		consumerIds = append(consumerIds, consumerId)
-	}
-	return consumerIds
-}
-
-// GetAllLaunchedConsumerIds returns all consumer ids in the launched phase.
+// GetAllLaunchedConsumerIds returns all consumer ids in the launched phase,
+// in increasing order. It reads the launched set alone, so registered,
+// initialized, paused and stopped consumers cost it nothing.
 func (k Keeper) GetAllLaunchedConsumerIds(ctx context.Context) []uint64 {
-	consumerIds := []uint64{}
-	for _, consumerId := range k.GetLiveConsumerIds(ctx) {
-		if k.GetConsumerPhase(ctx, consumerId) != types.CONSUMER_PHASE_LAUNCHED {
-			continue
-		}
-		consumerIds = append(consumerIds, consumerId)
-	}
-	return consumerIds
+	return consumerIdsIn(ctx, k.LaunchedConsumerIds, "launched")
 }
 
 func (k Keeper) UnbondingCanComplete(ctx sdk.Context, id uint64) error {

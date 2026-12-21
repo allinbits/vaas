@@ -260,12 +260,7 @@ func (k Keeper) DistributeConsumerFees(ctx sdk.Context) error {
 		bondedVals[i] = bondedVal{consAddr: consAddr, accAddr: valAddr}
 	}
 
-	consumerIds := k.GetAllActiveConsumerIds(ctx)
-	for _, consumerId := range consumerIds {
-		if k.GetConsumerPhase(ctx, consumerId) != types.CONSUMER_PHASE_LAUNCHED {
-			continue
-		}
-
+	for _, consumerId := range k.GetAllLaunchedConsumerIds(ctx) {
 		// consumerFeePerEpoch and share are computed once per launched
 		// consumer per distribution run and recorded via SetEpochShareRecord
 		// exactly once on every path: zero when nothing was paid out (debt-skip

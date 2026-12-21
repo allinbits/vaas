@@ -205,8 +205,9 @@ func (k Keeper) GetConsumerPhase(ctx context.Context, consumerId uint64) types.C
 }
 
 // SetConsumerPhase sets the phase associated with this consumer id and keeps
-// LiveConsumerIds in step: the consumer is in the set while its phase is a
-// live one and leaves it when the phase becomes DELETED.
+// LiveConsumerIds and LaunchedConsumerIds in step: the consumer is in the
+// live set while its phase is a live one and leaves it when the phase becomes
+// DELETED, and it is in the launched set exactly while its phase is LAUNCHED.
 func (k Keeper) SetConsumerPhase(ctx context.Context, consumerId uint64, phase types.ConsumerPhase) {
 	if err := k.ConsumerPhase.Set(ctx, consumerId, uint32(phase)); err != nil {
 		panic(fmt.Errorf("failed to set consumer phase for consumer id (%d): %w", consumerId, err))
@@ -220,6 +221,14 @@ func (k Keeper) SetConsumerPhase(ctx context.Context, consumerId uint64, phase t
 	}
 	if err != nil {
 		panic(fmt.Errorf("failed to update the live consumer ids for consumer id (%d): %w", consumerId, err))
+	}
+	if phase == types.CONSUMER_PHASE_LAUNCHED {
+		err = k.LaunchedConsumerIds.Set(ctx, consumerId)
+	} else {
+		err = k.LaunchedConsumerIds.Remove(ctx, consumerId)
+	}
+	if err != nil {
+		panic(fmt.Errorf("failed to update the launched consumer ids for consumer id (%d): %w", consumerId, err))
 	}
 }
 
