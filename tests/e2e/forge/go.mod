@@ -11,7 +11,7 @@ replace (
 	github.com/allinbits/vaas => ../../..
 	github.com/allinbits/vaas/app => ../../../app
 	github.com/bytedance/sonic => github.com/bytedance/sonic v1.15.0
-	// Pinned to atomone-hub/atomone-sdk main (e606aa2, 2026-11-12),
+	// TEMPORARY: pinned to atomone-hub/atomone-sdk main (e606aa2, 2026-11-12),
 	// as app/go.mod is; switch both to the next release tag.
 	github.com/cosmos/cosmos-sdk => github.com/atomone-hub/cosmos-sdk v0.500.3-0.20261112114214-e606aa2b81b1
 	github.com/syndtr/goleveldb => github.com/syndtr/goleveldb v1.0.1-0.20210819022825-2ae1ddf74ef7
@@ -20,7 +20,7 @@ replace (
 require (
 	cosmossdk.io/log v1.6.1
 	github.com/allinbits/vaas/app v0.0.0-00010101000000-000000000000
-	github.com/cometbft/cometbft v0.38.23
+	github.com/cometbft/cometbft v0.38.25
 	github.com/cosmos/cosmos-db v1.1.3
 	github.com/cosmos/cosmos-sdk v0.500.0
 	github.com/stretchr/testify v1.12.1
