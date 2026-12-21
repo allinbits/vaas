@@ -51,7 +51,7 @@ defaults and `Params.Validate`) and the `UpdateParams` handler in
 | `refusal_pause_threshold` | string decimal | `(0, 1)` | `"0.333333333333333333"` | share of bonded power whose recorded refusal pauses a consumer; keep it at or above the share that halts the chain physically (one third); see [consumer-refusal.md](consumer-refusal.md) section 1 |
 | `equivocation_execution_delay` | duration | `> 0` | `168h` (7 days) | jailed-but-pending window before a verified equivocation's slash and tombstone execute; see [consumer-refusal.md](consumer-refusal.md) section 3 |
 | `removal_vote_deferral_margin` | duration | `> 0` | `1h` | how far past a removal vote's end a punishment deferred behind it waits for the tally; see [consumer-refusal.md](consumer-refusal.md) section 2 |
-| `consumer_registration_fee` | Coin | valid coin; when positive, its denom must be the fee denom (keeper check) | `0uphoton` | charged to the submitter of `MsgCreateConsumer` and burned, so registering a consumer (whose id the provider keeps for good) costs more than gas; `0` disables it |
+| `consumer_registration_fee` | Coin | valid coin; when positive, its denom must be the fee denom (keeper check) | `0uphoton` | charged to the submitter of `MsgCreateConsumer` and burned, so registering a consumer (whose id the provider keeps for good) costs more than gas; never charged to the module's authority (a consumer created by a governance proposal, whose signer holds the pending deposits); `0` disables it |
 
 The bounds come from `Params.Validate`: `trusting_period_fraction` and
 `liveness_grace_fraction` go through `ValidateStringFractionNonZero`, which

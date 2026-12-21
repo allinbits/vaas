@@ -31,10 +31,13 @@ func (k Keeper) GetConsumerId(ctx context.Context) (uint64, bool) {
 // (Params.ConsumerRegistrationFee) from submitter and burns it, so that
 // creating a consumer, which adds an id the provider keeps for good, costs
 // more than the gas of the message. A zero fee charges nothing and does not
-// read the submitter.
+// read the submitter. The module's authority is not charged: a consumer it
+// creates comes through a governance proposal, priced by the proposal's
+// deposit, and the gov module account it signs as holds every pending
+// proposal's deposit, which the fee would otherwise burn.
 func (k Keeper) ChargeConsumerRegistrationFee(ctx sdk.Context, submitter string) error {
 	fee := k.GetParams(ctx).ConsumerRegistrationFee
-	if !fee.IsPositive() {
+	if !fee.IsPositive() || submitter == k.GetAuthority() {
 		return nil
 	}
 	submitterAddr, err := sdk.AccAddressFromBech32(submitter)

@@ -2181,6 +2181,28 @@ func TestCreateConsumerRefusesASubmitterWhoCannotPayTheRegistrationFee(t *testin
 	require.Empty(t, k.GetLiveConsumerIds(ctx))
 }
 
+// TestCreateConsumerChargesTheAuthorityNothing: a consumer created by
+// governance is signed by the gov module account, which holds the pending
+// proposals' deposits, so the registration fee is not charged to it: no bank
+// call is made at all (the mock would fail on one).
+func TestCreateConsumerChargesTheAuthorityNothing(t *testing.T) {
+	k, ctx, ctrl, mocks := testkeeper.GetProviderKeeperAndCtx(t, testkeeper.NewInMemKeeperParams(t))
+	defer ctrl.Finish()
+	mocks.MockStakingKeeper.EXPECT().UnbondingTime(gomock.Any()).Return(21*24*time.Hour, nil).AnyTimes()
+
+	params := providertypes.DefaultParams()
+	params.ConsumerRegistrationFee = sdk.NewInt64Coin(providertypes.DefaultFeesPerBlockDenom, 5_000_000)
+	k.SetParams(ctx, params)
+
+	msgSrv := providerkeeper.NewMsgServerImpl(&k)
+	resp, err := msgSrv.CreateConsumer(ctx, registrationFeeMsg(k.GetAuthority()))
+	require.NoError(t, err)
+	require.Equal(t, providertypes.CONSUMER_PHASE_REGISTERED, k.GetConsumerPhase(ctx, resp.ConsumerId))
+	owner, err := k.GetConsumerOwnerAddress(ctx, resp.ConsumerId)
+	require.NoError(t, err)
+	require.Equal(t, k.GetAuthority(), owner)
+}
+
 // TestCreateConsumerChargesNothingWhenTheRegistrationFeeIsZero: the default
 // fee is zero, which disables it: no bank call is made at all (the mock would
 // fail on one), and the consumer is created.
