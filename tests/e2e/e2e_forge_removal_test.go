@@ -49,7 +49,7 @@ func (s *ByzantineConsumerIntegrationTestSuite) testRemovalCancelsTheFabricatedP
 		// The validator the forge accused of downtime must stand unaccused
 		// before the removal, which would cancel any accusation still pending.
 		val1 := s.validator(1)
-		s.Require().Zerof(s.pendingSlashesOf(consumerID, val1.consAddr), "val1 is still accused of downtime")
+		s.Require().Zerof(s.mustPendingSlashesOf(consumerID, val1.consAddr), "val1 is still accused of downtime")
 
 		s.submitAndPassProposal(s.removalProposalJSON(consumerID, "Remove the lying consumer"))
 		s.Require().Eventuallyf(func() bool {

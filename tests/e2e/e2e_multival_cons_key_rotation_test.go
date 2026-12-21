@@ -98,7 +98,7 @@ func (s *MultiValidatorIntegrationTestSuite) requireNoAccusationAfterRotation(co
 	deadline := time.Now().Add(d)
 	for time.Now().Before(deadline) {
 		for _, addr := range []string{v.consAddr, rotated} {
-			s.Require().Zerof(s.pendingSlashesOf(consumerID, addr),
+			s.Require().Zerof(s.mustPendingSlashesOf(consumerID, addr),
 				"a downtime accusation names val%d (%s) after its key rotation", v.index, addr)
 		}
 		time.Sleep(5 * time.Second)

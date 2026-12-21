@@ -24,7 +24,8 @@ func (s *ByzantineConsumerIntegrationTestSuite) testForgedDowntimeIsChallenged()
 
 		s.T().Log("waiting for the consumer's accusation of val1 to reach the provider...")
 		s.Require().Eventuallyf(func() bool {
-			return s.pendingSlashesOf(consumerID, val1.consAddr) > 0
+			n, err := s.pendingSlashesOf(consumerID, val1.consAddr)
+			return err == nil && n > 0
 		}, 6*time.Minute, 5*time.Second,
 			"the forged absence never became a pending downtime slash against val1")
 
@@ -67,7 +68,7 @@ func (s *ByzantineConsumerIntegrationTestSuite) testForgedDowntimeIsChallenged()
 		code, rawLog := s.queryTxResult(stdout.Bytes())
 		s.Require().Zerof(code, "the challenge of a forged accusation must succeed: %s", rawLog)
 
-		s.Require().Zerof(s.pendingSlashesOf(consumerID, val1.consAddr),
+		s.Require().Zerof(s.mustPendingSlashesOf(consumerID, val1.consAddr),
 			"the challenged accusation of val1 is still pending")
 		s.Require().Equalf(phasePaused, s.queryProviderConsumerPhase(consumerID),
 			"a successful challenge must pause the lying consumer")

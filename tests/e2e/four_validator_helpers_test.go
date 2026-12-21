@@ -123,13 +123,25 @@ func (s *baseTestSuite) validator(i int) validatorIdentity {
 // the validator at consAddr, its provider consensus address, which is what
 // an accusation names even when the validator runs the consumer under an
 // assigned key.
-func (s *baseTestSuite) pendingSlashesOf(consumerID, consAddr string) int {
+func (s *baseTestSuite) pendingSlashesOf(consumerID, consAddr string) (int, error) {
+	slashes, err := s.queryPendingDowntimeSlashes(consumerID)
+	if err != nil {
+		return 0, err
+	}
 	n := 0
-	for _, slash := range s.queryPendingDowntimeSlashes(consumerID) {
+	for _, slash := range slashes {
 		accused, err := consAddrFromBase64(slash.ProviderConsAddr)
 		if err == nil && accused == consAddr {
 			n++
 		}
 	}
+	return n, nil
+}
+
+// mustPendingSlashesOf is pendingSlashesOf for an assertion: a failed query
+// fails the test instead of reading as no accusation.
+func (s *baseTestSuite) mustPendingSlashesOf(consumerID, consAddr string) int {
+	n, err := s.pendingSlashesOf(consumerID, consAddr)
+	s.Require().NoError(err, "failed to query the pending downtime slashes")
 	return n
 }

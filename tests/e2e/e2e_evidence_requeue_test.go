@@ -164,7 +164,8 @@ func (s *LivenessIntegrationTestSuite) testEvidenceRequeueOnTimeout() {
 		// upcoming pause is a full-span offender window for it.
 		s.T().Log("waiting for a first accepted downtime window (pipeline healthy before forcing timeouts)...")
 		s.Require().Eventuallyf(func() bool {
-			return len(s.queryPendingDowntimeSlashes(consumerID)) > 0
+			slashes, err := s.queryPendingDowntimeSlashes(consumerID)
+			return err == nil && len(slashes) > 0
 		}, 4*time.Minute, 3*time.Second,
 			"provider never accepted downtime evidence for the silent validator while the relayer was live")
 
@@ -278,7 +279,10 @@ func (s *LivenessIntegrationTestSuite) testEvidenceRequeueOnTimeout() {
 		// expired packets.
 		s.T().Log("waiting for the provider to accept the downtime evidence for both timed-out windows...")
 		s.Require().Eventuallyf(func() bool {
-			slashes := s.queryPendingDowntimeSlashes(consumerID)
+			slashes, err := s.queryPendingDowntimeSlashes(consumerID)
+			if err != nil {
+				return false
+			}
 			covered1, covered2 := false, false
 			for _, p := range slashes {
 				if p.coversWindowEnd(windowEnd1) {
