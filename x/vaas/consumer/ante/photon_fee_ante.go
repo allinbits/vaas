@@ -2,10 +2,10 @@ package ante
 
 import (
 	"context"
-	"strings"
 
 	transfertypes "github.com/cosmos/ibc-go/v10/modules/apps/transfer/types"
-	channeltypesv2 "github.com/cosmos/ibc-go/v10/modules/core/04-channel/v2/types"
+	clienttypes "github.com/cosmos/ibc-go/v10/modules/core/02-client/types"
+	ibcexported "github.com/cosmos/ibc-go/v10/modules/core/exported"
 
 	errorsmod "cosmossdk.io/errors"
 
@@ -30,12 +30,14 @@ const PhotonBaseDenom = "uphoton"
 
 // PhotonFeeKeeper is the narrow consumer-keeper dependency: it reports whether
 // the chain enforces photon-only fees, resolves the provider (AtomOne) IBC
-// client the photon voucher denom is anchored to, and reports whether that
-// client can actually carry packets yet.
+// client the photon voucher denom is anchored to, reports whether that
+// client can actually carry packets yet, and the latest height it has
+// reached.
 type PhotonFeeKeeper interface {
 	PhotonFeesEnabled(ctx context.Context) bool
 	GetProviderClientID(ctx context.Context) (string, bool)
 	HasRoutableProviderClient(ctx context.Context) bool
+	ProviderClientLatestHeight(ctx context.Context) clienttypes.Height
 }
 
 // PhotonFeeDecorator rejects transactions whose fees are not paid in the
@@ -92,20 +94,21 @@ type PhotonFeeKeeper interface {
 //     simulations are exempt from the non-empty requirement, since fees are
 //     typically computed only after simulating.
 //
-//     One class of transactions stays exempt while enforcing: those made up
-//     exclusively of chain-infrastructure messages (see isInfrastructureTx).
-//     The vouchers the policy demands can only arrive in relayer-submitted
-//     /ibc.core.* packet deliveries; pricing those in photon would deadlock
-//     the chain the moment the policy activates, with the relayer unable to
-//     deliver the very transfers that create the fee denom. Governance stays
-//     exempt for the same reason it passes the restricted msg filter:
-//     recovery must never be priced in a token the chain may not hold. The
-//     exemption holds at the node fee floor too: the reference app wires
-//     InfrastructureExemptTxFeeChecker into fee deduction, so raising
-//     minimum-gas-prices never prices this traffic (see that checker's doc).
-//     A tokenless core shard launches with genesis-declared relayer and owner
-//     accounts, and any floor its validators set belongs in the voucher denom
-//     once the pin is known.
+//     One kind of transaction is exempt while enforcing: the relayer's work
+//     on the pinned client (isPinnedClientRelayTx), deliveries,
+//     acknowledgements and timeouts with the updates of that client that
+//     carry them, and updates of that client on their own that move it to a
+//     newer height. The relayer never needs to hold vouchers, so packets, the
+//     photon transfers that bring vouchers included, always arrive: a chain
+//     with no voucher left can always receive one. Everything else pays in
+//     the voucher, other IBC core traffic and governance included: a
+//     standing exemption for every infrastructure message let anyone grow the
+//     chain's state for free (creating clients, updating clients of their
+//     own), at a cost no node setting could put back.
+//
+// The node fee floor follows the same split: the reference app's
+// NewFeeExemptTxFeeChecker waives the floor for exactly the transactions
+// this decorator lets through unpriced (feeExemptTx) and for nothing else.
 //
 // Note the decorator constrains the fee denom, not the amount; minimum-fee
 // policy stays with the fee market (validator min-gas-prices and the fee
@@ -128,33 +131,6 @@ func ExpectedPhotonDenom(providerClientID string) string {
 	return denom.IBCDenom()
 }
 
-// isInfrastructureTx reports whether every message in the tx is chain
-// infrastructure the photon-only policy must not price: /ibc.core.* (relayer
-// plumbing, including the packet deliveries that carry photon vouchers in)
-// and /cosmos.gov.* (recovery governance). MsgSendPacket is carved out of
-// /ibc.core.*: it is the user-originating raw form of an outbound ICS-20 v2
-// transfer, not relayer traffic. MsgSetProviderClient needs no entry: it is
-// only accepted while no pin exists, and the decorator is a no-op until the
-// pin is routable.
-func isInfrastructureTx(msgs []sdk.Msg) bool {
-	if len(msgs) == 0 {
-		return false
-	}
-	sendPacketURL := sdk.MsgTypeURL(&channeltypesv2.MsgSendPacket{})
-	for _, msg := range msgs {
-		url := sdk.MsgTypeURL(msg)
-		switch {
-		case url == sendPacketURL:
-			return false
-		case strings.HasPrefix(url, "/ibc.core."):
-		case strings.HasPrefix(url, "/cosmos.gov."):
-		default:
-			return false
-		}
-	}
-	return true
-}
-
 func (d PhotonFeeDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bool, next sdk.AnteHandler) (sdk.Context, error) {
 	feeTx, ok := tx.(sdk.FeeTx)
 	if !ok {
@@ -165,18 +141,20 @@ func (d PhotonFeeDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bool
 		return next(ctx, tx, simulate)
 	}
 
-	if isInfrastructureTx(tx.GetMsgs()) {
-		// Never priced in photon, whatever the phase: see the type godoc.
-		return next(ctx, tx, simulate)
-	}
-
 	providerClientID, ok := d.keeper.GetProviderClientID(ctx)
 	if !ok || !d.keeper.HasRoutableProviderClient(ctx) {
 		// Bootstrap phase: no photon voucher can exist yet, see the type godoc.
 		return next(ctx, tx, simulate)
 	}
 
+	latestHeight := func() ibcexported.Height { return d.keeper.ProviderClientLatestHeight(ctx) }
+	if isPinnedClientRelayTx(tx.GetMsgs(), providerClientID, latestHeight) {
+		// The relayer's work on the pinned client, see the type godoc.
+		return next(ctx, tx, simulate)
+	}
+
 	expected := ExpectedPhotonDenom(providerClientID)
+
 	fee := feeTx.GetFee()
 	if fee.IsZero() && !simulate {
 		return ctx, errorsmod.Wrapf(
