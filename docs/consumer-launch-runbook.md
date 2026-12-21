@@ -25,7 +25,7 @@ Roles in this flow:
 The owner submits `MsgCreateConsumer` on the provider (any account may; the
 submitter becomes the owner). Its `initialization_parameters` seed the consumer
 genesis the provider will build. The provider charges the submitter the
-`consumer_registration_fee` parameter and burns it (zero by default; see
+`consumer_registration_fee` parameter and burns it (100 PHOTON by default; see
 [params-reference.md](params-reference.md) section 1), so the submitter must
 hold it on top of the gas. A consumer created by a governance proposal, signed
 by the module's authority, is not charged.

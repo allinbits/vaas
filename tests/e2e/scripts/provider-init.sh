@@ -52,7 +52,9 @@ while [ "$i" -le "$LAST" ]; do
 done
 $BINARY genesis add-genesis-account user "1000000000${DENOM}" --home "$VAL0_HOME" --keyring-backend test
 $BINARY genesis add-genesis-account relayer "100000000${DENOM}" --home "$VAL0_HOME" --keyring-backend test
-$BINARY genesis add-genesis-account owner "100000000${DENOM}" --home "$VAL0_HOME" --keyring-backend test
+# The owner also pays the consumer registration fee (100 PHOTON by default)
+# for every consumer a suite registers.
+$BINARY genesis add-genesis-account owner "100000000${DENOM},10000000000${FEE_DENOM}" --home "$VAL0_HOME" --keyring-backend test
 
 # One gentx per validator, each signed in its own home against the shared
 # genesis, collected on val0, and the final genesis handed to every home.

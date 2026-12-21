@@ -230,7 +230,12 @@ func GetProviderKeeperAndCtx(t *testing.T, params InMemKeeperParams) (
 	mocks := NewMockedKeepers(ctrl)
 	providerKeeper := NewInMemProviderKeeper(params, mocks)
 	mocks.GovKeeper = NewInMemGovKeeper(t, params)
-	providerKeeper.SetParams(params.Ctx, providertypes.DefaultParams())
+	// The registration fee starts at zero here, so a test that creates a
+	// consumer expects no bank call unless it is about the fee, in which case
+	// it sets one.
+	providerParams := providertypes.DefaultParams()
+	providerParams.ConsumerRegistrationFee = sdk.NewInt64Coin(providertypes.DefaultFeesPerBlockDenom, 0)
+	providerKeeper.SetParams(params.Ctx, providerParams)
 
 	return providerKeeper, params.Ctx, ctrl, mocks
 }

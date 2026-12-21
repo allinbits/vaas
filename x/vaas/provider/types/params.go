@@ -114,9 +114,11 @@ const (
 
 	// DefaultConsumerRegistrationFeeAmount is the default amount (in
 	// DefaultFeesPerBlockDenom) charged to and burned from the submitter of
-	// MsgCreateConsumer. Zero disables the fee: a chain that wants consumer
-	// registration to cost more than gas sets it through governance.
-	DefaultConsumerRegistrationFeeAmount = int64(0)
+	// MsgCreateConsumer: 100 PHOTON. Every consumer that is not deleted is
+	// walked by the key-assignment checks on each validator creation and
+	// consensus-key rotation, so registering one has a price of its own.
+	// Governance can change it, and zero disables it.
+	DefaultConsumerRegistrationFeeAmount = int64(100_000_000)
 )
 
 // NewParams creates new provider parameters with provided arguments

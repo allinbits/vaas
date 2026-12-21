@@ -2203,9 +2203,9 @@ func TestCreateConsumerChargesTheAuthorityNothing(t *testing.T) {
 	require.Equal(t, k.GetAuthority(), owner)
 }
 
-// TestCreateConsumerChargesNothingWhenTheRegistrationFeeIsZero: the default
-// fee is zero, which disables it: no bank call is made at all (the mock would
-// fail on one), and the consumer is created.
+// TestCreateConsumerChargesNothingWhenTheRegistrationFeeIsZero: a zero fee
+// disables it: no bank call is made at all (the mock would fail on one), and
+// the consumer is created.
 func TestCreateConsumerChargesNothingWhenTheRegistrationFeeIsZero(t *testing.T) {
 	k, ctx, ctrl, mocks := testkeeper.GetProviderKeeperAndCtx(t, testkeeper.NewInMemKeeperParams(t))
 	defer ctrl.Finish()
