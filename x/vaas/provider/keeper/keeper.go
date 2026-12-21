@@ -9,6 +9,7 @@ import (
 
 	tmprotocrypto "github.com/cometbft/cometbft/proto/tendermint/crypto"
 
+	clienttypes "github.com/cosmos/ibc-go/v10/modules/core/02-client/types"
 	ibchost "github.com/cosmos/ibc-go/v10/modules/core/exported"
 	ibctmtypes "github.com/cosmos/ibc-go/v10/modules/light-clients/07-tendermint"
 
@@ -214,6 +215,11 @@ type Keeper struct {
 	// verdict that voids their equivocation evidence, past and future (see
 	// HandleConsumerDoubleVoting). Cleared with the consumer's state.
 	ConsumersRemovedByGovernance collections.KeySet[uint64]
+	// ConsumerPreviousChainIds maps (consumer id, a chain id the consumer
+	// carried before a governance rename) to the declared client's height
+	// at the rename: double-voting evidence from a block at or below it may
+	// still be signed over the old id (see SubmitConsumerDoubleVoting).
+	ConsumerPreviousChainIds collections.Map[collections.Pair[uint64, string], clienttypes.Height]
 
 	// PendingEquivocationJails records, per accused validator (provider
 	// consensus address), the jail end this module last set on account of
@@ -428,6 +434,13 @@ func NewKeeper(
 		sb, types.ConsumersRemovedByGovernancePrefix,
 		"consumers_removed_by_governance",
 		collections.Uint64Key,
+	)
+
+	k.ConsumerPreviousChainIds = collections.NewMap(
+		sb, types.ConsumerPreviousChainIdsPrefix,
+		"consumer_previous_chain_ids",
+		collections.PairKeyCodec(collections.Uint64Key, collections.StringKey),
+		codec.CollValue[clienttypes.Height](cdc),
 	)
 
 	k.PendingEquivocationJails = collections.NewMap(
