@@ -145,12 +145,19 @@ func (s *IntegrationTestSuite) testGenesisRoundTrip() {
 // restart, so an export that a node would import but the CLI rejects (every
 // module's Validate runs here, not at InitChain) is caught in CI.
 func (s *IntegrationTestSuite) validateGenesisInContainer(ctx context.Context, binary, homePath, dataDir string) {
+	// A consumer export carries addresses under the consumer's prefix (see
+	// consumerBech32Prefix), which the validating binary must share.
+	var env []string
+	if binary == consumerBinary {
+		env = []string{"VAAS_BECH32_PREFIX=" + consumerBech32Prefix}
+	}
 	res, err := s.dkrPool.RunWithOptions(
 		&dockertest.RunOptions{
 			Name:       fmt.Sprintf("%s-validate-%d", binary, time.Now().UnixNano()),
 			Repository: e2eChainImage,
 			NetworkID:  s.dkrNet.Network.ID,
 			User:       "nonroot",
+			Env:        env,
 			Mounts: []string{
 				fmt.Sprintf("%s:%s", dataDir, homePath),
 			},
