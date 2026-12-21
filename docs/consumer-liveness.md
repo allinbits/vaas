@@ -126,15 +126,24 @@ be strictly below the provider's liveness grace, enforced at `MsgCreateConsumer`
 the provider's sweep would remove it.
 
 While stale (or while flagged in debt for unpaid fees), the consumer's transaction admission
-gate restricts incoming transactions to `/ibc.core.*` and `/cosmos.gov.*` messages only,
-rejecting value-bearing application transactions. This bounds the damage of a possibly-stale
-set: the consumer refuses to do value-bearing work under a validator set it cannot trust,
-while keeping the recovery path open -- `/ibc.core.*` still admits the incoming VSC packets
-that let the consumer resync, and `/cosmos.gov.*` keeps governance available. The staleness
-clock is armed at genesis on a new chain, so a consumer that never receives a single VSC --
-say its relayer never materializes -- enters safe mode once the threshold elapses from chain
-start, instead of running on its genesis validator set unrestricted forever; the relayer
-traffic that would deliver the first VSC is `/ibc.core.*` and passes the gate throughout.
+gate restricts incoming transactions to `/ibc.core.*` messages other than the raw ICS-20 v2
+send (`/ibc.core.channel.v2.MsgSendPacket`) and `/cosmos.gov.*` messages, rejecting every
+application transaction. This bounds the damage of a possibly-stale set: the consumer refuses
+value-bearing work under a validator set it cannot trust, and no value leaves it, while
+keeping the recovery path open -- `/ibc.core.*` still admits the incoming VSC packets that let
+the consumer resync, and `/cosmos.gov.*` keeps governance available. The staleness clock is
+armed at genesis on a new chain, so a consumer that never receives a single VSC -- say its
+relayer never materializes -- enters safe mode once the threshold elapses from chain start,
+instead of running on its genesis validator set unrestricted forever; the relayer traffic that
+would deliver the first VSC is `/ibc.core.*` and passes the gate throughout.
+
+The fee gates never stand in that path either. The relayer's work on the pinned provider
+client (deliveries, acknowledgements and timeouts, with the client updates that carry them,
+and updates of that client on their own that move it to a newer height) pays neither the
+photon policy nor the node fee floor, so the relayer needs no voucher, on a photon-fees
+consumer or any other, a consumer whose vouchers are all gone still receives its VSC packets
+and the photon transfers that bring vouchers back, and the relayer keeps the client fresh
+between packets for free.
 
 ## 5. Parameters and bounds
 
@@ -202,8 +211,8 @@ before `removal_eta`, it will be stopped.
   the provider's slashable window -- never on a single transient packet failure.
 - A consumer that recovers within the grace period self-heals to the provider's exact
   validator set via snapshot resync, with no operator or governance action.
-- While a consumer's set may be stale, it refuses value-bearing transactions but keeps the
-  IBC recovery path open.
+- While a consumer's set may be stale, it refuses value-bearing transactions, lets no value
+  leave, and keeps the IBC recovery path open.
 
 **Out of scope (candidates for follow-up work)**
 

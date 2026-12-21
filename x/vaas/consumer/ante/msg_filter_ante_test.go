@@ -8,7 +8,9 @@ import (
 	"github.com/stretchr/testify/require"
 	protov2 "google.golang.org/protobuf/proto"
 
+	clienttypes "github.com/cosmos/ibc-go/v10/modules/core/02-client/types"
 	channeltypes "github.com/cosmos/ibc-go/v10/modules/core/04-channel/types"
+	channeltypesv2 "github.com/cosmos/ibc-go/v10/modules/core/04-channel/v2/types"
 
 	errorsmod "cosmossdk.io/errors"
 
@@ -26,6 +28,7 @@ type mockConsumerKeeper struct {
 	vscStale            bool
 	routableClient      bool
 	photonFees          bool
+	latestHeight        uint64
 }
 
 func (m mockConsumerKeeper) GetProviderClientID(context.Context) (string, bool) {
@@ -46,6 +49,10 @@ func (m mockConsumerKeeper) IsVSCStale(context.Context) bool {
 
 func (m mockConsumerKeeper) HasRoutableProviderClient(context.Context) bool {
 	return m.providerClientFound && m.routableClient
+}
+
+func (m mockConsumerKeeper) ProviderClientLatestHeight(context.Context) clienttypes.Height {
+	return clienttypes.NewHeight(0, m.latestHeight)
 }
 
 type mockTx struct {
@@ -255,4 +262,34 @@ func TestMsgFilterDecoratorPrePinStillRejectsOtherMsgs(t *testing.T) {
 	nextCalled, err := runDecorator(t, k, []sdk.Msg{bankSendMsg()})
 	require.Error(t, err)
 	require.False(t, nextCalled)
+}
+
+// Provider client established, in debt: a raw ICS-20 v2 send (the one
+// /ibc.core.* message a user originates) is rejected like MsgTransfer is, so
+// value stays in while the chain recovers; a relayer delivery still passes.
+func TestMsgFilterDecoratorBlocksRawSendPacketWhenInDebt(t *testing.T) {
+	_, err := runDecorator(t,
+		mockConsumerKeeper{providerClientFound: true, inDebt: true},
+		[]sdk.Msg{&channeltypesv2.MsgSendPacket{}},
+	)
+	require.ErrorIs(t, err, consumertypes.ErrConsumerInDebt)
+
+	nextCalled, err := runDecorator(t,
+		mockConsumerKeeper{providerClientFound: true, inDebt: true},
+		[]sdk.Msg{&channeltypesv2.MsgRecvPacket{}},
+	)
+	require.NoError(t, err)
+	require.True(t, nextCalled)
+}
+
+// Provider client established, in debt: a bank send is refused whatever it
+// moves, the photon voucher included. The relayer needs no voucher to
+// deliver (see isPinnedClientRelayTx), so restricted mode has no refill to
+// let through.
+func TestMsgFilterDecoratorRefusesVoucherSendsWhenInDebt(t *testing.T) {
+	voucher := ExpectedPhotonDenom("07-tendermint-0")
+	keeper := mockConsumerKeeper{providerClientFound: true, inDebt: true}
+
+	_, err := runDecorator(t, keeper, []sdk.Msg{&banktypes.MsgSend{Amount: sdk.NewCoins(sdk.NewInt64Coin(voucher, 100))}})
+	require.ErrorIs(t, err, consumertypes.ErrConsumerInDebt)
 }

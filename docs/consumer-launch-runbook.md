@@ -120,7 +120,7 @@ providerd tx vaasprovider update-consumer declare.json --from <owner>
     # consumer_id is a JSON number: the command parses the file with
     # encoding/json into MsgUpdateConsumer, which rejects "0"
 
-consumerd tx vaasconsumer set-provider-client <client-id> --from <owner>
+consumerd tx vaasconsumer set-provider-client <consumer-side-client-id> --from <owner>
 ```
 
 Each declaration is validated before it binds (an active tendermint client of
@@ -154,8 +154,9 @@ no partial payment. The in-debt flag rides the next VSC packet to the consumer
 as `ValidatorSetChangePacketData.ConsumerInDebt`, whose transaction admission
 gate (`MsgFilterDecorator` in
 [x/vaas/consumer/ante/msg_filter_ante.go](../x/vaas/consumer/ante/msg_filter_ante.go))
-then restricts incoming transactions to `/ibc.core.*` and `/cosmos.gov.*` only,
-rejecting value-bearing application transactions -- the same restriction used
+then restricts incoming transactions to `/ibc.core.*` (minus the raw ICS-20 v2
+send) and `/cosmos.gov.*`, rejecting every application transaction -- the
+same restriction used
 for a stale set (see [consumer-liveness.md](consumer-liveness.md) section 4). So
 an unfunded consumer launches and then, at its first epoch fee collection,
 becomes debt-gated until funding is restored.
@@ -202,12 +203,12 @@ Once the clients are declared and the pool is funded:
 
 **Node fee floor on a photon-fees consumer.** A consumer that enforces
 photon-only fees (`photon_fees_enabled`,
-[params-reference.md](params-reference.md) section 3) accepts user fees only in
-the one-hop `uphoton` voucher received over the pinned provider client, so a
+[params-reference.md](params-reference.md) section 3) accepts fees only in the
+one-hop `uphoton` voucher received over the pinned provider client, so a
 validator's `minimum-gas-prices` must be zero or set in that voucher denom: a
-native-denom floor turns every user transaction away at the node's mempool. The
-voucher denom is not knowable before the pin, so launch the node with a zero
-price (`minimum-gas-prices = "0uatone"`, as the e2e suite does) and, once
+native-denom floor turns every user transaction away at the node's mempool.
+The node starts before the clients exist, so launch it with a zero price
+(`minimum-gas-prices = "0uatone"`, as the e2e suite does) and, once
 `query vaasconsumer provider-info` reports the pinned client, derive the denom
 and restart with the floor:
 
@@ -216,13 +217,25 @@ consumerd query ibc-transfer denom-hash transfer/<pinned-client-id>/uphoton
     # -> <HASH>; set minimum-gas-prices = "0.01ibc/<HASH>" and restart
 ```
 
-The floor is mempool policy only, and the reference app's fee checker
-(`InfrastructureExemptTxFeeChecker` in
+`denom-hash` answers once the chain has received the denom; the denom is
+`ibc/` followed by the upper-case hex SHA-256 of
+`transfer/<pinned-client-id>/uphoton` either way.
+
+The floor is mempool policy only. The reference app's fee checker
+(`NewFeeExemptTxFeeChecker` in
 [x/vaas/consumer/ante/fee_checker.go](../x/vaas/consumer/ante/fee_checker.go))
-exempts transactions made up of `/ibc.core.*` and `/cosmos.gov.*` messages from
-it, so a raised floor never prices the relayer traffic that carries VSC packets
-and the vouchers themselves in. `testNodeFeeFloor` in the e2e suite runs this
-exact sequence.
+waives it, and the photon policy prices nothing, for two kinds of transaction:
+bootstrap traffic (IBC core minus the raw ICS-20 v2 send, governance, the pin)
+while no routable provider client is pinned, and, from the pin on, the
+relayer's work on the pinned client: deliveries, acknowledgements and timeouts
+with the updates of that client that carry them, and updates of that client on
+their own that move it to a newer height. The relayer therefore needs no
+voucher and keeps paying the consumer in whatever its gas price names, VSC
+packets and the vouchers themselves always arrive, and the pinned client stays
+fresh between packets. Every other transaction pays after the pin, an update
+that does not move the pinned client forward, an update of another client, a
+client creation or a counterparty registration included.
+`testNodeFeeFloor` in the e2e suite runs this exact sequence.
 
 Watch the consumer's liveness (last ack, removal ETA, degraded flag) as
 described in [consumer-liveness.md](consumer-liveness.md) section 6, and keep a
