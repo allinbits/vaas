@@ -162,8 +162,7 @@ func (s *IntegrationTestSuite) restartConsumerWithMinGasPrices(minGasPrices stri
 
 	old := s.consumerValRes[0]
 	s.T().Logf("stopping the consumer to set minimum-gas-prices = %q...", minGasPrices)
-	s.Require().NoError(s.dkrPool.Client.StopContainer(old.Container.ID, 30),
-		"failed to stop the consumer container")
+	s.stopConsumerNode(0)
 
 	s.patchAppTomlMinGasPrices(filepath.Join(s.consumer.dataDir, "config", "app.toml"), minGasPrices)
 
