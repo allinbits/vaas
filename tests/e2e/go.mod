@@ -4,7 +4,7 @@ go 1.26.11
 
 replace (
 	github.com/bytedance/sonic => github.com/bytedance/sonic v1.15.0
-	// TEMPORARY: pinned to atomone-hub/atomone-sdk main (e606aa2, 2026-11-12),
+	// Pinned to atomone-hub/atomone-sdk main (e606aa2, 2026-11-12),
 	// as app/go.mod is; switch both to the next release tag.
 	github.com/cosmos/cosmos-sdk => github.com/atomone-hub/cosmos-sdk v0.500.3-0.20261112114214-e606aa2b81b1
 	github.com/syndtr/goleveldb => github.com/syndtr/goleveldb v1.0.1-0.20210819022825-2ae1ddf74ef7
