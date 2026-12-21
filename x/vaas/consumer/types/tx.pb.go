@@ -293,6 +293,8 @@ func (m *MsgOwnerExec) GetMessages() []*types1.Any {
 	return nil
 }
 
+// MsgOwnerExecResponse defines the response type for MsgOwnerExec
+// messages.
 type MsgOwnerExecResponse struct {
 }
 

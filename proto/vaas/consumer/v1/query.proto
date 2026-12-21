@@ -23,7 +23,8 @@ service Query {
   // QueryOwnerAuthority returns the account the owner's MsgOwnerExec messages
   // are signed by (the consumer module account) and the owner that may
   // submit them, as seeded and under this chain's prefix.
-  rpc QueryOwnerAuthority(QueryOwnerAuthorityRequest) returns (QueryOwnerAuthorityResponse) {
+  rpc QueryOwnerAuthority(QueryOwnerAuthorityRequest)
+      returns (QueryOwnerAuthorityResponse) {
     option (google.api.http).get = "/vaas/consumer/owner-authority";
   }
 }
@@ -60,8 +61,12 @@ message ChainInfo {
   string client_id = 2;
 }
 
+// QueryOwnerAuthorityRequest is the request type for the
+// Query/QueryOwnerAuthority RPC method.
 message QueryOwnerAuthorityRequest {}
 
+// QueryOwnerAuthorityResponse is the response type for the
+// Query/QueryOwnerAuthority RPC method.
 message QueryOwnerAuthorityResponse {
   // authority is the consumer module account, under the chain's bech32
   // prefix: the signer of every message a MsgOwnerExec carries.
